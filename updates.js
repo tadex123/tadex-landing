@@ -5,6 +5,16 @@
 
 export const HUB_UPDATES = [
   {
+    id: "2026-11-28r", date: "28. 11. 2026.", companies: ["ruyi"],
+    title: "Novo: RUYI Artikli",
+    items: [
+      "Na RUYI strani otvori pločicu „RUYI Artikli”. Tu dodaješ artikle: šifra kao na fakturi dobavljača, naziv, kategorija, cijena u KM i količina.",
+      "Najbolje je prvo unijeti fakturu dobavljača (zalijepi kolone iz Excela ili učitaj Excel), pa artikli dobiju iste šifre i status „Čeka slike”.",
+      "Zatim dodaj slike artikla na bijeloj pozadini, može i direktno mobitelom. Mi od njih pravimo slike za katalog i za objave.",
+      "Ako kategorije nema na listi, izaberi „+ Nova kategorija…” i upiši je.",
+    ],
+  },
+  {
     id: "2026-11-28a", date: "28. 11. 2026.",
     title: "Novo: Kalendar praznika i rokova",
     items: [

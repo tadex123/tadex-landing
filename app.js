@@ -91,9 +91,9 @@ const STRONG_APPS = [
     icon: '<path d="M3 7h18v10H3z"/><path d="M3 11h18"/><path d="M7 7V5h4v2"/>' },
 ];
 // RUYI (decor & small furniture shop) is one app of its own: a single tile that opens the whole RUYI app
-// (products from the supplier invoice, photo approval, Instagram plan, stock & sales). In preparation.
+// (products from the supplier invoice, photo processing and approval; later Instagram plan, stock & sales).
 const RUYI_APPS = [
-  { id: "ruyi", title: "RUYI", note: "Maloprodaja · proizvodi, slike, Instagram, zaliha i prodaja",
+  { id: "ruyi", title: "RUYI Artikli", note: "Artikli, faktura dobavljača i slike", href: "/ruyi/",
     icon: '<path d="M4 8l8-4 8 4v8l-8 4-8-4z"/><path d="M4 8l8 4 8-4M12 12v8"/>' },
 ];
 

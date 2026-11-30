@@ -316,8 +316,7 @@ function lockedTiles(list, cls) {
 function renderSideApps(company) {
   const grid = $("#apps-grid");
   const list = company === "ruyi" ? RUYI_APPS : STRONG_APPS;
-  const vodic = APPS.find(a => a.id === "vodic");
-  // An app with an href is ready and opens; the others stay "U pripremi".
+  // An app with an href is ready and opens; the others stay "U pripremi". No video guide on STRONG/RUYI (Tadija, 30.11.2026).
   grid.innerHTML = list.map(a => a.href ? `
     <a class="tile ${company}" href="${a.href}" title="${esc(a.note)}">
       <span class="tile-ic"><svg viewBox="0 0 24 24" aria-hidden="true">${a.icon}</svg></span>
@@ -329,12 +328,7 @@ function renderSideApps(company) {
       <span class="tile-title">${esc(a.title)}</span>
       <span class="tile-label">${esc(a.note)}</span>
       <span class="tile-badge">U pripremi</span>
-    </a>`).join("") + (vodic ? `
-    <a class="tile ${company}" href="${vodic.href}">
-      <span class="tile-ic"><svg viewBox="0 0 24 24" aria-hidden="true">${vodic.icon}</svg></span>
-      <span class="tile-title">${esc(t("app.vodic"))}</span>
-      <span class="tile-label">${esc(t("open"))} <span aria-hidden="true">→</span></span>
-    </a>` : "");
+    </a>`).join("");
   grid.querySelectorAll("[data-placeholder]").forEach(el => el.addEventListener("click", e => e.preventDefault()));
 }
 
@@ -348,6 +342,7 @@ function renderLockedSide(company) {
 
 function renderApps() {
   renderSwitch();
+  renderVodicNotice();
   const side = currentCompany();
   if (!companiesOf(session.profile).includes(side)) { renderLockedSide(side); return; }
   if (side !== "tadex") { renderSideApps(side); return; }
@@ -674,7 +669,8 @@ function markVodicSeen() {
 }
 function renderVodicNotice() {
   const box = $("#vodic-notice");
-  if (box) box.hidden = vodicSeen();
+  // The video guide covers the TADEX side only; STRONG and RUYI show no notice.
+  if (box) box.hidden = vodicSeen() || currentCompany() !== "tadex";
 }
 
 /** After sign-in: return to the app that sent the person here (if they have it). */

@@ -5,6 +5,24 @@
 
 export const HUB_UPDATES = [
   {
+    id: "2026-12-04b", date: "4. 12. 2026.", companies: ["strong"],
+    title: "STRONG: prodajna skripta i urednija početna",
+    items: [
+      "Nova pločica „Prodajna skripta”: razgovor s kupcem korak po korak, cijene na rate i za gotovinu, garancija i odgovori na česte prigovore. Dugme „Kopiraj” stavlja rečenicu u Viber, WhatsApp ili mail.",
+      "Pločica „Predračun” je uklonjena: predračun se pravi u „Kupci · CRM”, na poslu kupca, kao i do sada.",
+      "„Pošiljke” su sakrivene dok aplikacija ne bude gotova.",
+    ],
+  },
+  {
+    id: "2026-12-04a", date: "4. 12. 2026.", companies: ["tadex"],
+    title: "Novo: Prodajne skripte i Dokumenti · Uvoz iz Kine",
+    items: [
+      "„Prodajne skripte”: TADEX China na engleskom i bosanskom (pitanja za kupca, provizija, garancije, posjeta Yiwuu, odgovori na strahove i prigovore) i STRONG. Dugme „Kopiraj” stavlja rečenicu u Viber, WhatsApp ili mail.",
+      "„Dokumenti · Uvoz iz Kine”: Supplier Information Request (EN + kineski) za dobavljače i Vodič za uvoz iz Kine za male biznise. Možeš ih preuzeti, podijeliti ili kopirati link koji važi 7 dana.",
+      "Početna je urednija: „Povijest kalkulacija” otvaraš iz Kalkulatora (dugme „Povijest”), a Video vodič je u podnožju strane.",
+    ],
+  },
+  {
     id: "2026-11-28r", date: "28. 11. 2026.", companies: ["ruyi"],
     title: "Novo: RUYI Artikli",
     items: [

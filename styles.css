@@ -500,3 +500,11 @@ body[data-state="admin"] .wrap{max-width:1600px}
 .biz-chip small{display:block;font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.05em}
 .biz-ba{background:#E3F1FB;color:#1E78B8}.biz-hr{background:#E6ECFA;color:#3557B0}.biz-cn{background:#FBE9E7;color:#C2362B}
 .biz-global{background:#E2F3EC;color:#23866A}.biz-faith{background:#F3F0F8;color:#7D6EA0}.biz-deadline{background:#FFF4E0;color:#9A5B00}
+/* 4. 12. 2026: feedback card is one compact row */
+.fb-card{padding:12px 16px;gap:12px;border-radius:14px;flex-wrap:nowrap}
+.fb-card .fb-ic{width:36px;height:36px;border-radius:10px}
+.fb-card .fb-ic svg{width:20px;height:20px}
+.fb-card h2{font-size:15.5px;margin:0}
+.fb-card .fb-text{min-width:0}
+.fb-card .fb-open{padding:8px 14px;font-size:14px;white-space:nowrap}
+@media (max-width:420px){.fb-card .fb-ic{display:none}}

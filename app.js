@@ -10,7 +10,8 @@ const QUOTES_ENABLED = !/(^|\.)tadexhub\.com$/.test(location.hostname);
 const APPS = [
   { id: "calculator", title: "Kalkulator", label: "Otvori", href: "/kalkulator/",
     icon: '<rect x="5" y="2.5" width="14" height="19" rx="2.5"/><rect x="8" y="5.5" width="8" height="3.5" rx="1"/><path d="M8.5 13h.01M12 13h.01M15.5 13h.01M8.5 16.5h.01M12 16.5h.01M15.5 16.5h.01"/>' },
-  { id: "app2", title: "Povijest kalkulacija", label: "Otvori", href: "/kalkulator/historija",
+  // Hidden from the home grid (Tadija, 4. 12. 2026): Kalkulator has its own "Povijest" button. Access/Admin unchanged.
+  { id: "app2", title: "Povijest kalkulacija", label: "Otvori", href: "/kalkulator/historija", hideTile: true,
     icon: '<path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v4.5h4.5"/><path d="M12 7.5V12l3 2"/>' },
   { id: "crm", title: "CRM", label: "Otvori", href: "/kalkulator/crm",
     icon: '<circle cx="9" cy="8" r="3.2"/><path d="M3.5 19.5c.6-3.2 2.8-5 5.5-5s4.9 1.8 5.5 5"/><path d="M15.5 5.3a3 3 0 0 1 0 5.4M17.5 14.8c1.7.6 2.7 2.2 3 4.7"/>' },
@@ -21,14 +22,22 @@ const APPS = [
   // Kalendar praznika i rokova (BiH, HR, Kina, svijet, vjerski): every signed-in member. Data in praznici/data.js.
   { id: "praznici", title: "Kalendar", label: "Otvori", href: "/praznici/", everyone: true,
     icon: '<rect x="3" y="4.5" width="18" height="17" rx="2"/><path d="M16 2.5v4M8 2.5v4M3 10h18"/><path d="M8 14h.01M12 14h.01M16 14h.01M8 17.5h.01M12 17.5h.01"/>' },
+  // Prodajne skripte (TADEX China EN/BS + STRONG): every signed-in member. Text in skripte/data.js.
+  { id: "skripte", title: "Prodajne skripte", label: "Otvori", href: "/skripte/?s=tadex", everyone: true,
+    icon: '<path d="M4 5h11a3 3 0 0 1 3 3v11H7a3 3 0 0 1-3-3z"/><path d="M8 9h6M8 12.5h6M8 16h3.5"/><path d="M18 8h1.5A1.5 1.5 0 0 1 21 9.5V15l-3 3"/>' },
+  // Dokumenti (Uvoz iz Kine: Supplier Information Request, vodič za male biznise): every signed-in member.
+  // Files in the private bucket "hub-dokumenti" (supabase/hub-dokumenti.sql); list in dokumenti/data.js.
+  { id: "dokumenti", title: "Dokumenti · Uvoz iz Kine", label: "Otvori", href: "/dokumenti/", everyone: true,
+    icon: '<path d="M3.5 7.5A1.5 1.5 0 0 1 5 6h4l2 2h8a1.5 1.5 0 0 1 1.5 1.5v8A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5z"/><path d="M12 11v5M9.5 13.5L12 16l2.5-2.5"/>' },
   // Video vodič: one video through the whole hub, for every signed-in member.
-  { id: "vodic", title: "Video vodič", label: "Otvori", href: "/vodic/", everyone: true,
+  // Hidden from the home grid (4. 12. 2026): the team has watched it. /vodic/ stays, linked in the footer.
+  { id: "vodic", title: "Video vodič", label: "Otvori", href: "/vodic/", everyone: true, hideTile: true,
     icon: '<rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M10 9.5v5l4.5-2.5z"/>' },
   // app3 = Ponude · 报价单 · Quotations. On tadexhub.com the tile stays Coming soon; the /kalkulator/ponude app is unchanged.
   QUOTES_ENABLED
     ? { id: "app3", title: "Ponude · 报价单 · Quotations", label: "Otvori", href: "/kalkulator/ponude",
         icon: '<path d="M7 3h7l4 4v14H7z"/><path d="M14 3v4h4"/><path d="M10 12h5M10 15.5h5M10 8.5h2"/>' }
-    : { id: "app3", title: "Uskoro", label: "Mjesto za novu aplikaciju", href: "#", placeholder: true, public: true,
+    : { id: "app3", title: "Uskoro", label: "Mjesto za novu aplikaciju", href: "#", placeholder: true, public: true, hideTile: true,
         icon: '<path d="M12 5v14M5 12h14"/>' },
   // Logistics (Pošiljke / Ture / Flota): open to every signed-in team member, one "Logistika" tile.
   { id: "posiljke", title: "Pošiljke", label: "Otvori", href: "/kalkulator/posiljke", everyone: true,
@@ -77,17 +86,19 @@ const STRONG_APPS = [
     icon: '<path d="M4 5.5A1.5 1.5 0 0 1 5.5 4H11v16H5.5A1.5 1.5 0 0 1 4 18.5z"/><path d="M20 5.5A1.5 1.5 0 0 0 18.5 4H13v16h5.5a1.5 1.5 0 0 0 1.5-1.5z"/><path d="M6.5 8h2.5M6.5 11h2.5M15.5 8h2M15.5 11h2"/>' },
   { id: "s-crm", title: "Kupci · CRM", note: "Upiti, ponude, kapare, isporuke", href: "/kalkulator/strong/crm",
     icon: '<circle cx="9" cy="8" r="3.2"/><path d="M3.5 19.5c.6-3.2 2.8-5 5.5-5s4.9 1.8 5.5 5"/><path d="M15.5 5.3a3 3 0 0 1 0 5.4M17.5 14.8c1.7.6 2.7 2.2 3 4.7"/>' },
-  { id: "s-predracun", title: "Predračun", note: "Pravi se u CRM-u, na poslu kupca · stavke iz kataloga", href: "/kalkulator/strong/crm",
-    icon: '<path d="M7 3h7l4 4v14H7z"/><path d="M14 3v4h4"/><path d="M10 12h5M10 15.5h5M10 8.5h2"/>' },
+  // "Predračun" tile removed 4. 12. 2026: it opened the same CRM as "Kupci · CRM" (predračun is made there).
   { id: "s-garancija", title: "Garancija i servis", note: "Serijski broj, kupac, servisni nalozi", href: "/kalkulator/strong/garancija",
     icon: '<path d="M12 3l7 3v5c0 4.5-3 8.2-7 10-4-1.8-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/>' },
   { id: "s-skladiste", title: "Skladište", note: "Stanje po modelu, roba u dolasku", href: "/kalkulator/strong/zalihe",
     icon: '<path d="M3 9l9-5 9 5v11H3z"/><path d="M8 20v-6h8v6"/><path d="M8 17h8"/>' },
+  { id: "s-skripte", title: "Prodajna skripta", note: "Razgovor s kupcem, rate, gotovina, prigovori", href: "/skripte/?s=strong",
+    icon: '<path d="M4 5h11a3 3 0 0 1 3 3v11H7a3 3 0 0 1-3-3z"/><path d="M8 9h6M8 12.5h6M8 16h3.5"/><path d="M18 8h1.5A1.5 1.5 0 0 1 21 9.5V15l-3 3"/>' },
   { id: "s-email", title: "Email kontakti", note: "Strong baza · kupci mehanizacije, poslani mailovi", href: "/email-kontakti/?baza=strong",
     icon: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M4 7l8 6 8-6"/>' },
   { id: "s-praznici", title: "Kalendar", note: "Praznici BiH, Kine i svijeta, rokovi za narudžbe", href: "/praznici/",
     icon: '<rect x="3" y="4.5" width="18" height="17" rx="2"/><path d="M16 2.5v4M8 2.5v4M3 10h18"/><path d="M8 14h.01M12 14h.01M16 14h.01M8 17.5h.01M12 17.5h.01"/>' },
-  { id: "s-posiljke", title: "Pošiljke", note: "Kontejneri iz Kine i dokumenti",
+  // Hidden until the app is ready (4. 12. 2026).
+  { id: "s-posiljke", title: "Pošiljke", note: "Kontejneri iz Kine i dokumenti", hideTile: true,
     icon: '<path d="M3 7h18v10H3z"/><path d="M3 11h18"/><path d="M7 7V5h4v2"/>' },
 ];
 // RUYI (decor & small furniture shop) is one app of its own: a single tile that opens the whole RUYI app
@@ -315,7 +326,7 @@ function lockedTiles(list, cls) {
 
 function renderSideApps(company) {
   const grid = $("#apps-grid");
-  const list = company === "ruyi" ? RUYI_APPS : STRONG_APPS;
+  const list = (company === "ruyi" ? RUYI_APPS : STRONG_APPS).filter(a => !a.hideTile);
   // An app with an href is ready and opens; the others stay "U pripremi". No video guide on STRONG/RUYI (Tadija, 30.11.2026).
   grid.innerHTML = list.map(a => a.href ? `
     <a class="tile ${company}" href="${a.href}" title="${esc(a.note)}">
@@ -335,8 +346,8 @@ function renderSideApps(company) {
 function renderLockedSide(company) {
   const grid = $("#apps-grid");
   const label = (COMPANIES.find(c => c.id === company) || {}).label || company;
-  const list = company === "ruyi" ? RUYI_APPS : company === "strong" ? STRONG_APPS
-    : APPS.filter(a => !a.public && !a.adminDraft && a.id !== "vodic").map(a => ({ ...a, titleText: t("app." + a.id) !== "app." + a.id ? t("app." + a.id) : a.title }));
+  const list = (company === "ruyi" ? RUYI_APPS : company === "strong" ? STRONG_APPS
+    : APPS.filter(a => !a.public && !a.adminDraft && a.id !== "vodic")).filter(a => !a.hideTile).map(a => ({ ...a, titleText: t("app." + a.id) !== "app." + a.id ? t("app." + a.id) : a.title }));
   grid.innerHTML = `<p class="locked-note">${LOCK_SVG} Nemaš pristup ${esc(label)} aplikacijama. Ako ti trebaju, javi se adminu.</p>` + lockedTiles(list, company);
 }
 
@@ -360,7 +371,7 @@ function renderApps() {
   const none = !isOwner && !visible.some(a => !a.public && !a.everyone) ? `<p class="empty">${esc(t("apps.none"))}</p>` : "";
   const LOGI = ["posiljke", "ture", "flota"];
   const logi = visible.filter(a => LOGI.includes(a.id));
-  const tiles = visible.filter(a => !LOGI.includes(a.id));
+  const tiles = visible.filter(a => !LOGI.includes(a.id) && !a.hideTile);
   if (logi.length) tiles.push({ id: "logistika", title: "Logistika", href: logi[0].href, icon: logi[0].icon,
     label: logi.map(a => t("app." + a.id)).join(" · ") + (logi.every(a => a.adminDraft && !hasAppAccess(a.id, allowed)) ? " · " + t("app.draft") : "") });
   grid.innerHTML = none + ownerTile + tiles.map(a => `
@@ -669,8 +680,8 @@ function markVodicSeen() {
 }
 function renderVodicNotice() {
   const box = $("#vodic-notice");
-  // The video guide covers the TADEX side only; STRONG and RUYI show no notice.
-  if (box) box.hidden = vodicSeen() || currentCompany() !== "tadex";
+  // Banner retired 4. 12. 2026 (Tadija: the team has watched the guide). /vodic/ stays, linked in the footer.
+  if (box) box.hidden = true;
 }
 
 /** After sign-in: return to the app that sent the person here (if they have it). */

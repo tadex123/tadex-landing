@@ -28,6 +28,33 @@ export const SECTIONS = [
       },
     ],
   },
+  {
+    // STRONG side: opened from the STRONG tile "PDF katalog" (/dokumenti/?s=strong). Katalog odobren 4. 12. 2026.
+    id: "strong-katalog",
+    company: "strong",
+    title: "STRONG · katalog 2026/2027",
+    lead: "PDF katalog STRONG mehanizacije: 30 modela, tehnički podaci, slike i kontakt. Verziju s cijenama šalji kupcu kad traži cijene.",
+    docs: [
+      {
+        id: "strong-katalog-bez-cijena",
+        title: "STRONG katalog 2026/2027 · bez cijena",
+        when: "Pošalji kupcu koji tek gleda modele, ili za sajam i prvi kontakt.",
+        meta: "PDF · 64 stranice · bosanski",
+        path: "strong/strong-katalog-2026.pdf",
+        file: "STRONG katalog 2026-2027.pdf",
+        shareText: "STRONG katalog mehanizacije 2026/2027.",
+      },
+      {
+        id: "strong-katalog-s-cijenama",
+        title: "STRONG katalog 2026/2027 · s cijenama",
+        when: "Pošalji kupcu koji pita za cijene. Cijene su iste na rate; za gotovinu vrijedi dogovoreni popust.",
+        meta: "PDF · 64 stranice · bosanski · s cjenovnikom",
+        path: "strong/strong-katalog-2026-s-cijenama.pdf",
+        file: "STRONG katalog 2026-2027 s cijenama.pdf",
+        shareText: "STRONG katalog mehanizacije 2026/2027 s cijenama.",
+      },
+    ],
+  },
 ];
 
 export const BUCKET = "hub-dokumenti";

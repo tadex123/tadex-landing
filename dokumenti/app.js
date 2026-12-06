@@ -7,6 +7,9 @@ const app = document.querySelector("#app");
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const LOCAL_PREVIEW = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && new URLSearchParams(location.search).has("preview");
 const DOCS = SECTIONS.flatMap(s => s.docs);
+// ?s=strong shows the STRONG side's documents (katalog); otherwise the TADEX documents.
+const SIDE = new URLSearchParams(location.search).get("s") === "strong" ? "strong" : "tadex";
+const SHOWN = SECTIONS.filter(s => (s.company || "tadex") === SIDE);
 const byId = id => DOCS.find(d => d.id === id);
 
 let session = null;
@@ -54,9 +57,9 @@ function render() {
   app.innerHTML = `
     <div class="intro">
       <h1>Dokumenti</h1>
-      <p class="lede">Dokumenti koje šaljemo dobavljačima i kupcima. <b>Preuzmi</b> sprema PDF, <b>Podijeli</b> ga šalje u Viber, WhatsApp ili mail (na mobitelu kao fajl), a <b>Kopiraj link</b> daje link koji važi ${SHARE_DAYS} dana, i za ljude izvan Huba.</p>
+      <p class="lede">${SIDE === "strong" ? "STRONG katalog za kupce." : "Dokumenti koje šaljemo dobavljačima i kupcima."} <b>Preuzmi</b> sprema PDF, <b>Podijeli</b> ga šalje u Viber, WhatsApp ili mail (na mobitelu kao fajl), a <b>Kopiraj link</b> daje link koji važi ${SHARE_DAYS} dana, i za ljude izvan Huba.</p>
     </div>
-    ${SECTIONS.map(s => `
+    ${SHOWN.map(s => `
       <section class="section" aria-labelledby="${s.id}-t">
         <div class="section-head"><h2 id="${s.id}-t">${esc(s.title)}</h2><p class="muted">${esc(s.lead)}</p></div>
         <div class="docs">${s.docs.map(d => docHtml(d, isAdmin)).join("")}</div>

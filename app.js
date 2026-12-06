@@ -84,6 +84,9 @@ const LOCK_SVG = '<svg class="lock-ic" viewBox="0 0 24 24" aria-hidden="true"><r
 const STRONG_APPS = [
   { id: "s-katalog", title: "Katalog i cijene", note: "Modeli, konfiguracije, cijene i stanje po modelu", href: "/kalkulator/strong/katalog",
     icon: '<path d="M4 5.5A1.5 1.5 0 0 1 5.5 4H11v16H5.5A1.5 1.5 0 0 1 4 18.5z"/><path d="M20 5.5A1.5 1.5 0 0 0 18.5 4H13v16h5.5a1.5 1.5 0 0 0 1.5-1.5z"/><path d="M6.5 8h2.5M6.5 11h2.5M15.5 8h2M15.5 11h2"/>' },
+  // PDF katalog 2026/2027 (s cijenama i bez): private bucket hub-dokumenti, folder strong/ (dokumenti/data.js).
+  { id: "s-pdf-katalog", title: "PDF katalog", note: "Katalog 2026/2027 s cijenama i bez, za slanje kupcu", href: "/dokumenti/?s=strong",
+    icon: '<path d="M7 3h7l4 4v14H7z"/><path d="M14 3v4h4"/><path d="M9.5 13h5M9.5 16.5h5"/>' },
   { id: "s-crm", title: "Kupci · CRM", note: "Upiti, ponude, kapare, isporuke", href: "/kalkulator/strong/crm",
     icon: '<circle cx="9" cy="8" r="3.2"/><path d="M3.5 19.5c.6-3.2 2.8-5 5.5-5s4.9 1.8 5.5 5"/><path d="M15.5 5.3a3 3 0 0 1 0 5.4M17.5 14.8c1.7.6 2.7 2.2 3 4.7"/>' },
   // "Predračun" tile removed 4. 12. 2026: it opened the same CRM as "Kupci · CRM" (predračun is made there).

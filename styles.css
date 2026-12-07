@@ -409,7 +409,7 @@ body[data-lang="en"] .thought-en{display:block;margin-top:4px;color:var(--v4-nav
 /* Strong tiles: STRONG brand (logo black #231F20 + red #E31B23, machines RAL 1021 yellow), Tadija 7. 12. 2026 */
 .tile.strong{border-color:#e7e2e2}
 .tile.strong .tile-ic{background:#231f20;border-radius:10px}
-.tile.strong .tile-ic svg{stroke:#ff2b33}
+.tile.strong .tile-ic svg{stroke:#f3bc00}
 .tile.strong .tile-title{color:#231f20;font-weight:900;text-transform:uppercase;letter-spacing:.02em}
 .tile.strong:not(.placeholder) .tile-title::after{content:"";display:block;width:54px;height:5px;margin-top:10px;background:#e31b23;transform:skewX(-35deg);transform-origin:left bottom}
 .tile.strong:hover{border-color:#e31b23;box-shadow:0 12px 26px rgba(227,27,35,.14)}

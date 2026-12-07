@@ -623,6 +623,61 @@ async function renderAdmin() {
   }
 }
 
+// ---------- Company picker right after sign-in ----------
+// People with more than one side pick TADEX / STRONG / RUYI first; once per browser tab session.
+// The switch above the tiles still changes the side later.
+const PICK_KEY = "hub-company-picked";
+const PICK_INFO = {
+  tadex: "Uvoz iz Kine · kalkulator, CRM, logistika",
+  strong: "Mehanizacija · katalog, kupci, skladište",
+  ruyi: "Dekor za dom · artikli i slike",
+};
+function pickDone() { try { return sessionStorage.getItem(PICK_KEY) === "1"; } catch { return true; } }
+function markPicked() { try { sessionStorage.setItem(PICK_KEY, "1"); } catch {} }
+function closePickSilently() {
+  afterPick = null;
+  const box = $("#company-pick");
+  if (box) box.hidden = true;
+  document.body.classList.remove("picking");
+}
+let afterPick = null;
+function closePick() {
+  const box = $("#company-pick");
+  if (box) box.hidden = true;
+  document.body.classList.remove("picking");
+  markPicked();
+  const next = afterPick; afterPick = null;
+  if (next && session) next();
+}
+/** Shows the picker when needed; returns true if it is open (then `then` runs after the pick). */
+function renderPick(then) {
+  const box = $("#company-pick");
+  if (!box || pickDone()) return false;
+  const mine = companiesOf(session.profile);
+  if (mine.length < 2) { markPicked(); return false; }
+  afterPick = then || null;
+  const grid = $("#pick-grid");
+  grid.innerHTML = COMPANIES.map(c => {
+    const locked = !mine.includes(c.id);
+    return `<button type="button" class="pick-card pick-${c.id}${locked ? " locked" : ""}" data-pick="${c.id}"${locked ? ' disabled aria-disabled="true"' : ""}>
+      <span class="pick-name">${locked ? LOCK_SVG : ""}${c.label}</span>
+      <span class="pick-note">${locked ? "Nemaš pristup — javi se adminu" : esc(PICK_INFO[c.id] || "")}</span>
+      ${locked ? "" : '<span class="pick-go" aria-hidden="true">Uđi →</span>'}
+    </button>`;
+  }).join("");
+  grid.querySelectorAll("[data-pick]:not([disabled])").forEach(b => b.addEventListener("click", () => {
+    closePick();
+    setCompany(b.dataset.pick);
+    const panel = document.querySelector("#apps-title");
+    if (panel) panel.scrollIntoView({ behavior: "smooth", block: "start" });
+  }));
+  box.hidden = false;
+  document.body.classList.add("picking");
+  const first = grid.querySelector(`[data-pick="${currentCompany()}"]:not([disabled])`) || grid.querySelector("[data-pick]:not([disabled])");
+  if (first) first.focus();
+  return true;
+}
+
 let toastTimer;
 function toast(text, bad) {
   const t = $("#toast");
@@ -635,8 +690,10 @@ function route() {
   if (location.hash === "#admin" && session.profile.is_admin) { setState("admin"); renderAdmin(); }
   else {
     setState("apps"); renderApps(); renderTeamKurs(); renderVodicNotice();
-    setupUpdates({ userId: session.user.id, companies: companiesOf(session.profile) });
     renderBiz({ companies: companiesOf(session.profile) });
+    // The "what's new" popup waits until the company is picked, so the two never overlap.
+    const showUpdates = () => setupUpdates({ userId: session.user.id, companies: companiesOf(session.profile) });
+    if (!renderPick(showUpdates)) showUpdates();
   }
 }
 
@@ -713,6 +770,8 @@ async function doSignOut(e) {
   auth.stopHeartbeat();
   await auth.signOut();
   session = null;
+  try { sessionStorage.removeItem(PICK_KEY); } catch {}
+  closePickSilently();
   if (auth.previewMode) { location.href = location.pathname; return; }
   history.replaceState(null, "", location.pathname + location.search);
   setState("out"); setMode("signin");
@@ -736,6 +795,7 @@ async function init() {
     if (document.body.dataset.state === "apps") renderApps();
   });
   window.addEventListener("hashchange", route);
+  document.addEventListener("keydown", e => { if (e.key === "Escape" && document.body.classList.contains("picking")) closePick(); });
   if (auth.previewMode) $("#preview-flag").hidden = false;
   // /?reset=1 (from an expired reset link on /auth/confirm) opens "Reset password" directly.
   const wantsReset = new URLSearchParams(location.search).get("reset") === "1";

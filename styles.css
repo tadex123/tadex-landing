@@ -511,3 +511,31 @@ body[data-state="admin"] .wrap{max-width:1600px}
 .fb-card .fb-text{min-width:0}
 .fb-card .fb-open{padding:8px 14px;font-size:14px;white-space:nowrap}
 @media (max-width:420px){.fb-card .fb-ic{display:none}}
+
+/* Company picker after sign-in */
+.pick{position:fixed;inset:0;z-index:60;display:grid;place-items:center;padding:24px;background:rgba(15,42,68,.55);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+.pick[hidden]{display:none}
+body.picking{overflow:hidden}
+.pick-box{width:min(920px,100%);background:#fff;border-radius:24px;padding:36px 32px 32px;box-shadow:0 30px 70px rgba(15,42,68,.35);animation:pick-in .22s cubic-bezier(.2,.8,.2,1)}
+@keyframes pick-in{from{opacity:0;transform:translateY(8px) scale(.98)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.pick-box{animation:none}}
+.pick-k{font-size:.78rem;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);margin:0 0 6px}
+.pick-box h2{font-size:clamp(1.5rem,3vw,2rem);margin:0 0 6px;color:var(--navy)}
+.pick-sub{color:var(--muted);margin:0 0 24px}
+.pick-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.pick-card{position:relative;display:flex;flex-direction:column;align-items:flex-start;gap:8px;min-height:170px;padding:22px 20px;border:0;border-radius:18px;font:inherit;text-align:left;cursor:pointer;color:#fff;transition:transform .16s ease,box-shadow .16s ease}
+.pick-card:hover{transform:translateY(-3px);box-shadow:0 16px 30px rgba(15,42,68,.25)}
+.pick-card:active{transform:translateY(0) scale(.99)}
+.pick-card:focus-visible{outline:3px solid #4FB3E8;outline-offset:3px}
+.pick-name{font-size:1.6rem;font-weight:900;letter-spacing:.06em;display:inline-flex;align-items:center;gap:8px}
+.pick-note{font-size:.92rem;line-height:1.4;opacity:.9}
+.pick-go{margin-top:auto;font-weight:800;font-size:.95rem}
+.pick-tadex{background:linear-gradient(145deg,#1a4b86,#0E4C80)}
+.pick-strong{background:#231f20;box-shadow:inset 0 -5px 0 #e31b23}
+.pick-strong .pick-name{color:#F6B800}
+.pick-strong:hover{box-shadow:inset 0 -5px 0 #e31b23,0 16px 30px rgba(15,42,68,.25)}
+.pick-ruyi{background:linear-gradient(145deg,#8C5238,#6e3f2a)}
+.pick-card.locked{background:#eef1f5;color:#5f6b78;box-shadow:none;cursor:not-allowed;transform:none}
+.pick-card.locked .pick-name{color:#5f6b78}
+.pick-card .lock-ic{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2}
+@media (max-width:700px){.pick-box{padding:26px 18px 20px}.pick-grid{grid-template-columns:1fr}.pick-card{min-height:0;padding:18px}.pick-go{margin-top:4px}}

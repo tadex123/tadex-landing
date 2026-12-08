@@ -21,17 +21,17 @@ function real() {
     demo: false,
     async listLeads() { return (await wa({ view: "leads" })).leads || []; },
     async getCase(id) { return (await wa({ view: "case", id })).case; },
-    async listCases() { return must(await db().from("cn_cases").select("*").limit(5000)); },
+    async listCases() { return must(await (await db()).from("cn_cases").select("*").limit(5000)); },
     async ensureCase(conversationId) {
-      const found = must(await db().from("cn_cases").select("*").eq("conversation_id", conversationId).maybeSingle());
+      const found = must(await (await db()).from("cn_cases").select("*").eq("conversation_id", conversationId).maybeSingle());
       if (found) return found;
-      return must(await db().from("cn_cases").insert({ conversation_id: conversationId }).select().single());
+      return must(await (await db()).from("cn_cases").insert({ conversation_id: conversationId }).select().single());
     },
-    async updateCase(id, changes) { return must(await db().from("cn_cases").update(changes).eq("id", id).select().single()); },
-    async listItems(caseId) { return must(await db().from("cn_case_items").select("*").eq("case_id", caseId).order("sort").order("created_at")); },
-    async addItem(row) { return must(await db().from("cn_case_items").insert(row).select().single()); },
-    async deleteItem(id) { must(await db().from("cn_case_items").delete().eq("id", id).select("id")); },
-    async listLog(caseId) { return must(await db().from("cn_log").select("*").eq("case_id", caseId).order("at", { ascending: false }).limit(300)); },
+    async updateCase(id, changes) { return must(await (await db()).from("cn_cases").update(changes).eq("id", id).select().single()); },
+    async listItems(caseId) { return must(await (await db()).from("cn_case_items").select("*").eq("case_id", caseId).order("sort").order("created_at")); },
+    async addItem(row) { return must(await (await db()).from("cn_case_items").insert(row).select().single()); },
+    async deleteItem(id) { must(await (await db()).from("cn_case_items").delete().eq("id", id).select("id")); },
+    async listLog(caseId) { return must(await (await db()).from("cn_log").select("*").eq("case_id", caseId).order("at", { ascending: false }).limit(300)); },
   };
 }
 

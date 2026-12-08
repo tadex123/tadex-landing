@@ -29,7 +29,7 @@ svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 .product b{color:#ff4b57;font-weight:900}
 .tabs{display:flex;gap:4px}
 .tabs[hidden]{display:none}
-.tabs a{color:rgba(255,255,255,.72);text-decoration:none;font-weight:650;font-size:.9rem;padding:7px 14px;border-radius:999px;transition:background .2s,color .2s}
+.tabs a{white-space:nowrap;color:rgba(255,255,255,.72);text-decoration:none;font-weight:650;font-size:.9rem;padding:7px 14px;border-radius:999px;transition:background .2s,color .2s}
 .tabs a:hover{color:#fff;background:rgba(255,255,255,.08)}
 .tabs a[aria-current="true"]{color:#fff;background:rgba(255,255,255,.14)}
 .top-actions{margin-left:auto;display:flex;align-items:center;gap:12px}
@@ -197,6 +197,82 @@ textarea{resize:vertical;min-height:84px;line-height:1.5}
 #toast.on{opacity:1;transform:translate(-50%,0)}
 #toast.bad{background:var(--red-d)}
 
+/* ---------- F2: EXW ponude, kalkulacija ---------- */
+.hint{margin:0 0 10px;font-size:.9rem;color:var(--ink-2)}
+.exw-item{border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin-bottom:12px;background:#fcfdfe}
+.exw-item header{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:10px}
+.exw-item header strong{font-size:1rem}
+.exw-item header span{color:var(--ink-2);font-weight:650}
+.exw-item header .exw-n{margin-left:auto;font-size:.78rem;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-3)}
+.tscroll{overflow-x:auto;margin:0 -2px;padding:0 2px}
+.quotes,.calc{width:100%;border-collapse:collapse;font-size:.88rem}
+.quotes th,.calc th{text-align:left;font-size:.68rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-3);padding:6px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+.quotes td,.calc td{padding:9px 8px;white-space:nowrap;border-bottom:1px solid var(--line);vertical-align:top}
+.quotes td[data-k="Prodavač"],.calc td[data-k="Artikl"],.calc td[data-k="Prodavač"]{white-space:normal;min-width:150px}
+.quotes tr.on td{background:#fff7f7}
+.quotes tr.on td:first-child{box-shadow:inset 3px 0 0 var(--red)}
+.quotes input[type=radio]{width:18px;height:18px;min-height:0;accent-color:var(--red)}
+.calc td.mono,.quotes td.mono{white-space:nowrap;text-align:right}
+.add-q{margin-top:10px}
+.add-q summary{display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-weight:700;color:var(--red);list-style:none;padding:6px 0}
+.add-q summary::-webkit-details-marker{display:none}
+.add-q summary svg{width:16px;height:16px;transition:transform .2s var(--ease)}
+.add-q[open] summary svg{transform:rotate(45deg)}
+.qform{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:8px;padding:14px;border-radius:12px;background:var(--paper)}
+.qform label,.sup-form label{display:flex;flex-direction:column;gap:4px;font-size:.75rem;font-weight:750;color:var(--ink-2)}
+.qform .w2,.sup-form .w2{grid-column:span 2}
+.qform :is(input,select,textarea),.sup-form :is(input,select,textarea){font-size:.95rem;font-weight:500;color:var(--ink);letter-spacing:0}
+.qform .chk{flex-direction:row;align-items:center;gap:8px;font-size:.9rem;align-self:end;min-height:42px}
+.qform .chk input{width:18px;height:18px;min-height:0;accent-color:var(--red)}
+.qform .btn{align-self:end}
+.fx{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:14px}
+.fx label{font-size:.72rem;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-3);margin-right:4px}
+.fx input{width:110px;text-align:right;font-family:var(--mono)}
+.fx span{color:var(--ink-2);font-weight:650}
+.totals{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0;margin:16px 0 0;max-width:620px;margin-left:auto;border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.totals dt,.totals dd{padding:10px 14px;border-bottom:1px solid var(--line);margin:0}
+.totals dt{font-weight:650}
+.totals dt small{display:block;font-weight:500;font-size:.78rem;color:var(--ink-3)}
+.totals dd{text-align:right;font-family:var(--mono);font-weight:750;white-space:nowrap}
+.totals .ours{background:var(--ok-l);color:#145536;font-weight:800;font-size:1.05rem}
+.totals dt:last-of-type,.totals dd:last-of-type{border-bottom:0}
+.warns{list-style:none;margin:12px 0 0;padding:0;display:flex;flex-direction:column;gap:6px}
+.warns li{display:flex;gap:8px;align-items:flex-start;font-size:.88rem;color:var(--warn);background:var(--warn-l);padding:8px 12px;border-radius:10px}
+.warns svg{width:16px;height:16px;margin-top:2px}
+.sub-h{margin:22px 0 10px;font-size:.78rem;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-3)}
+
+/* bank badge + supplier directory */
+.bank{display:inline-flex;align-items:center;gap:4px;font-size:.72rem;font-weight:800;padding:2px 8px;border-radius:999px;white-space:nowrap;background:#eef1f5;color:var(--ink-2);letter-spacing:0;text-transform:none;vertical-align:1px}
+.bank svg{width:13px;height:13px}
+.bank.b-pending{background:var(--warn-l);color:var(--warn)}
+.bank.b-approved{background:var(--ok-l);color:var(--ok)}
+.head{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap}
+.alert{display:flex;align-items:center;gap:10px;margin:0 0 16px;padding:12px 16px;border-radius:12px;background:var(--warn-l);color:var(--warn);border:1px solid #f0dca8;font-size:.93rem}
+.sup-wrap{display:grid;grid-template-columns:360px minmax(0,1fr);gap:24px;align-items:start}
+.sup-list{position:sticky;top:84px;display:flex;flex-direction:column;gap:12px;max-height:calc(100vh - 108px)}
+.sup-list .search{max-width:none;flex:none}
+.sup-rows{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px;overflow:auto;min-height:0}
+.sup-item{display:flex;flex-direction:column;gap:3px;padding:12px 14px;border-radius:12px;background:var(--card);border:1px solid var(--line);text-decoration:none;color:var(--ink);transition:border-color .2s,box-shadow .2s,transform .16s var(--ease)}
+.sup-item:hover{border-color:var(--line-2);box-shadow:0 6px 16px rgba(12,22,58,.07)}
+.sup-item:active{transform:scale(.99)}
+.sup-item.on{border-color:var(--red);box-shadow:inset 3px 0 0 var(--red)}
+.sup-item .cn{font-size:.86rem;color:var(--ink-2)}
+.sup-edit{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:28px 32px 32px;min-height:420px}
+.sup-edit > *{animation:d-in .28s var(--ease) both}
+.sup-form h2{margin:0 0 18px;font-size:clamp(1.35rem,2.4vw,1.8rem);letter-spacing:-.02em}
+.sup-form fieldset{border:0;padding:0;margin:0 0 22px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.sup-form legend{display:flex;align-items:center;gap:10px;font-weight:800;font-size:1rem;margin-bottom:12px;padding:0}
+.bankset{padding-top:18px!important;border-top:1px solid var(--line)!important}
+.bank-warn{grid-column:1/-1;display:flex;gap:12px;padding:14px 16px;border-radius:12px;background:var(--warn-l);border:1px solid #f0dca8;color:#6b4600}
+.bank-warn > svg{width:22px;height:22px;color:var(--warn);margin-top:2px}
+.bank-warn p{margin:6px 0 10px;font-size:.9rem}
+.cmp{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 14px;margin:0 0 12px;font-size:.88rem}
+.cmp dt{font-weight:800}
+.cmp dd{margin:0;font-family:var(--mono);overflow-wrap:anywhere}
+.btn.danger{background:var(--warn);border-color:var(--warn)}
+.btn.danger:hover{background:#7c5000}
+.sup-actions{display:flex;gap:10px}
+
 /* ---------- responsive ---------- */
 @media (max-width:979px){
   .desk{grid-template-columns:1fr}
@@ -205,6 +281,12 @@ textarea{resize:vertical;min-height:84px;line-height:1.5}
   .desk:not(.has-id) .dossier{display:none}
   .d-back{display:inline-flex}
   .dossier{padding:22px 18px 26px;border-radius:16px}
+  .sup-wrap{grid-template-columns:1fr}
+  .sup-list{position:static;max-height:none}
+  .sup-wrap.has-id .sup-list{display:none}
+  .sup-wrap:not(.has-id) .sup-edit{display:none}
+  .sup-edit{padding:22px 18px 26px;border-radius:16px}
+  .sup-edit .d-back{display:inline-flex}
 }
 @media (max-width:720px){
   main{padding:18px 14px 70px}
@@ -238,6 +320,24 @@ textarea{resize:vertical;min-height:84px;line-height:1.5}
   .leads td > *{text-align:right}
   .leads td[data-k="Klijent"] .row-link{text-align:left}
   .t-when span{display:none}
+  .qform{grid-template-columns:1fr 1fr}
+  .sup-form fieldset{grid-template-columns:1fr}
+  .qform .w2,.sup-form .w2{grid-column:1/-1}
+  .quotes,.quotes tbody,.quotes tr,.quotes td,.calc,.calc tbody,.calc tr,.calc td{display:block;width:100%}
+  .quotes thead,.calc thead{display:none}
+  .quotes tr,.calc tr{border:1px solid var(--line);border-radius:12px;padding:6px 2px;margin-bottom:8px;background:#fff}
+  .tscroll{overflow:visible;margin:0;padding:0}
+  .quotes td,.calc td,.quotes td[data-k="Prodavač"],.calc td[data-k="Artikl"],.calc td[data-k="Prodavač"]{border:0;padding:4px 10px;display:flex;justify-content:space-between;gap:12px;text-align:right;white-space:normal;min-width:0;overflow-wrap:anywhere}
+  .quotes td[data-k="Prodavač"]{flex-wrap:wrap}
+  .exw-item{padding:12px}
+  .quotes td::before,.calc td::before{content:attr(data-k);font-family:var(--sans);font-size:.7rem;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-3);flex:none;text-align:left}
+  .quotes td:last-child{justify-content:flex-end}
+  .totals{max-width:none}
+  .tabs{overflow-x:auto;scrollbar-width:none;flex:1;min-width:0}
   .leads .empty td::before{display:none}
+}
+@media (max-width:440px){
+  .product{display:none}
+  .tabs a{padding:6px 9px}
 }
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}

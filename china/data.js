@@ -43,6 +43,23 @@ function real() {
     async addItem(row) { return must(await (await db()).from("cn_case_items").insert(row).select().single()); },
     async deleteItem(id) { must(await (await db()).from("cn_case_items").delete().eq("id", id).select("id")); },
     async listLog(caseId) { return must(await (await db()).from("cn_log").select("*").eq("case_id", caseId).order("at", { ascending: false }).limit(300)); },
+    // F2
+    async listSuppliers() { return must(await (await db()).from("cn_suppliers").select("*").order("name_en").limit(5000)); },
+    async saveSupplier(row, id) {
+      const d = await db();
+      return must(await (id ? d.from("cn_suppliers").update(row).eq("id", id) : d.from("cn_suppliers").insert(row)).select().single());
+    },
+    async approveBank(id) { return must(await (await db()).rpc("cn_approve_bank", { p_id: id })); },
+    async supplierLog(id) { return must(await (await db()).from("cn_log").select("*").eq("entity", "cn_suppliers").eq("entity_id", id).order("at", { ascending: false }).limit(100)); },
+    async listQuotes(caseId) { return must(await (await db()).from("cn_quotes").select("*").eq("case_id", caseId).order("created_at")); },
+    async countQuotesBySupplier() { return must(await (await db()).from("cn_quotes").select("supplier_id").limit(20000)); },
+    async addQuote(row) { return must(await (await db()).from("cn_quotes").insert(row).select().single()); },
+    async deleteQuote(id) { must(await (await db()).from("cn_quotes").delete().eq("id", id).select("id")); },
+    async chooseQuote(itemId, quoteId) {
+      const d = await db();
+      must(await d.from("cn_quotes").update({ chosen: false }).eq("item_id", itemId).eq("chosen", true).select("id"));
+      if (quoteId) must(await d.from("cn_quotes").update({ chosen: true }).eq("id", quoteId).select("id"));
+    },
   };
 }
 
@@ -84,14 +101,24 @@ function demo() {
     ],
     [conv(2)]: [["in", "client", "Hi, I need glow-in-the-dark pebbles, 50 kg, mixed colours.", 200], ["out", "ai", "Hi Jonas! Sure, we source those in Yiwu. Size and colours?", 199.9], ["in", "client", "Price is fine, please send the proforma.", 26]],
   };
-  const state = { cases: [], items: [], log: [] };
+  const state = { cases: [], items: [], log: [], quotes: [], suppliers: [
+    { id: "demo-sup-1", name_cn: "义乌市示例五金商行", name_en: "Yiwu Primjer Hardware", uscc: "91330782MA2DEM001X", market: "Yiwu International Trade City, District 2", stand: "2-1-10001",
+      category: "Okovi, šarke, klizači", contact_name: "Ms. Demo", phone: "+86 138 0000 0001", wechat: "demo_hardware", email: "", note: "Izmišljen dobavljač za demo.",
+      bank_holder: "Yiwu Primjer Hardware", bank_name: "Demo Bank Yiwu", bank_account: "6222 0000 0000 1111", bank_swift: "DEMOCNBJ", bank_status: "approved", bank_prev: null,
+      bank_approved_at: iso(300), bank_approved_by: "admin@example.com", created_at: iso(400) },
+    { id: "demo-sup-2", name_cn: "义乌市样品塑料厂", name_en: "Yiwu Uzorak Plastics", uscc: null, market: "Yiwu International Trade City, District 2", stand: "2-3-20002",
+      category: "Okovi", contact_name: "Mr. Test", phone: "", wechat: "demo_plastics", email: "", note: "",
+      bank_holder: "Yiwu Uzorak Plastics", bank_name: "Demo Bank", bank_account: "6222 0000 0000 2222", bank_swift: "", bank_status: "pending",
+      bank_prev: { bank_holder: "Yiwu Uzorak Plastics", bank_name: "Demo Bank", bank_account: "6222 0000 0000 9999", bank_swift: "", approved_at: iso(200), approved_by: "admin@example.com" },
+      bank_approved_at: null, bank_approved_by: null, created_at: iso(350) },
+  ] };
   const uid = () => crypto.randomUUID();
   function log(entity, action, row, detail) {
     state.log.push({ id: state.log.length + 1, at: new Date().toISOString(), actor_email: "admin@example.com", entity, entity_id: row.id,
       case_id: entity === "cn_cases" ? row.id : row.case_id, action, detail });
   }
   // A paid sample so the "Plaćeno" filter has something
-  state.cases.push({ id: uid(), conversation_id: conv(2), status: null, note: "", created_at: iso(25), updated_at: iso(25) });
+  state.cases.push({ id: uid(), conversation_id: conv(2), status: null, note: "", fx_usd_cny: null, created_at: iso(25), updated_at: iso(25) });
   return {
     demo: true,
     async listLeads() { return structuredClone(leads); },
@@ -103,7 +130,7 @@ function demo() {
     async listCases() { return structuredClone(state.cases); },
     async ensureCase(conversationId) {
       let c = state.cases.find(x => x.conversation_id === conversationId);
-      if (!c) { c = { id: uid(), conversation_id: conversationId, status: null, note: "", created_at: new Date().toISOString(), updated_at: new Date().toISOString() }; state.cases.push(c); log("cn_cases", "insert", c, {}); }
+      if (!c) { c = { id: uid(), conversation_id: conversationId, status: null, note: "", fx_usd_cny: null, created_at: new Date().toISOString(), updated_at: new Date().toISOString() }; state.cases.push(c); log("cn_cases", "insert", c, {}); }
       return structuredClone(c);
     },
     async updateCase(id, changes) {
@@ -118,6 +145,50 @@ function demo() {
     async addItem(row) { const it = { id: uid(), unit: "kom", note: "", sort: 0, ...row, created_at: new Date().toISOString() }; state.items.push(it); log("cn_case_items", "insert", it, { product: it.product, quantity: it.quantity, unit: it.unit }); return structuredClone(it); },
     async deleteItem(id) { const it = state.items.find(i => i.id === id); state.items = state.items.filter(i => i.id !== id); if (it) log("cn_case_items", "delete", it, { product: it.product }); },
     async listLog(caseId) { return structuredClone(state.log.filter(e => e.case_id === caseId)).reverse(); },
+    // F2 (invented suppliers; bank rules mirror the cn_supplier_bank trigger)
+    async listSuppliers() { return structuredClone(state.suppliers); },
+    async saveSupplier(row, id) {
+      const bankKeys = ["bank_holder", "bank_name", "bank_account", "bank_swift"];
+      const hasBank = r => bankKeys.some(k => r[k]);
+      if (!id) {
+        const s = { id: uid(), name_cn: "", name_en: "", uscc: null, market: "", stand: "", category: "", contact_name: "", phone: "", wechat: "", email: "", note: "",
+          bank_holder: "", bank_name: "", bank_account: "", bank_swift: "", ...row, bank_prev: null, bank_approved_at: null, bank_approved_by: null, created_at: new Date().toISOString() };
+        s.bank_status = hasBank(s) ? "pending" : "none";
+        state.suppliers.push(s); log("cn_suppliers", "insert", { ...s, case_id: null }, { name_en: s.name_en, name_cn: s.name_cn }); return structuredClone(s);
+      }
+      const s = state.suppliers.find(x => x.id === id);
+      const detail = {};
+      for (const [k, v] of Object.entries(row)) if ((s[k] ?? "") !== (v ?? "")) detail[k] = { prije: s[k], poslije: v };
+      const bankChanged = bankKeys.some(k => k in row && (s[k] || "") !== (row[k] || ""));
+      if (bankChanged) {
+        if (s.bank_status === "approved") s.bank_prev = Object.fromEntries([...bankKeys.map(k => [k, s[k]]), ["approved_at", s.bank_approved_at], ["approved_by", s.bank_approved_by]]);
+        Object.assign(s, row);
+        s.bank_status = hasBank(s) ? "pending" : "none"; s.bank_approved_at = null; s.bank_approved_by = null;
+      } else Object.assign(s, row);
+      if (Object.keys(detail).length) log("cn_suppliers", "update", { ...s, case_id: null }, detail);
+      return structuredClone(s);
+    },
+    async approveBank(id) {
+      const s = state.suppliers.find(x => x.id === id);
+      if (!s || s.bank_status !== "pending") throw new Error("Nema računa koji čeka odobrenje.");
+      Object.assign(s, { bank_status: "approved", bank_prev: null, bank_approved_at: new Date().toISOString(), bank_approved_by: "admin@example.com" });
+      log("cn_suppliers", "update", { ...s, case_id: null }, { bank_status: { prije: "pending", poslije: "approved" } });
+      return structuredClone(s);
+    },
+    async supplierLog(id) { return structuredClone(state.log.filter(e => e.entity === "cn_suppliers" && e.entity_id === id)).reverse(); },
+    async listQuotes(caseId) { return structuredClone(state.quotes.filter(q => q.case_id === caseId)); },
+    async countQuotesBySupplier() { return state.quotes.map(q => ({ supplier_id: q.supplier_id })); },
+    async addQuote(row) {
+      if (row.chosen && state.quotes.some(q => q.item_id === row.item_id && q.chosen)) throw new Error("duplicate key");
+      const q = { id: uid(), currency: "CNY", moq: null, pcs_per_carton: null, carton_dims: "", carton_kg: null, lead_days: null, valid_until: null, fapiao: false, source: "market", note: "", chosen: false, ...row, created_at: new Date().toISOString() };
+      state.quotes.push(q); log("cn_quotes", "insert", q, { price: q.price, currency: q.currency, chosen: q.chosen }); return structuredClone(q);
+    },
+    async deleteQuote(id) { const q = state.quotes.find(x => x.id === id); state.quotes = state.quotes.filter(x => x.id !== id); if (q) log("cn_quotes", "delete", q, { price: q.price, currency: q.currency }); },
+    async chooseQuote(itemId, quoteId) {
+      for (const q of state.quotes.filter(x => x.item_id === itemId && x.chosen)) { q.chosen = false; log("cn_quotes", "update", q, { chosen: { prije: true, poslije: false } }); }
+      const q = state.quotes.find(x => x.id === quoteId);
+      if (q) { q.chosen = true; log("cn_quotes", "update", q, { chosen: { prije: false, poslije: true } }); }
+    },
   };
 }
 

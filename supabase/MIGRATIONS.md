@@ -67,6 +67,8 @@ Do **not** blanket-GRANT all existing tables unless Tadija asks — this rule is
 
 `cn_cases`, `cn_case_items` (TADEX CHINA, `tadex-china.sql`, applied 8. 12. 2026): `anon` none; `authenticated` `SELECT, INSERT, UPDATE, DELETE`, RLS `is_admin()` only. `cn_log`: `authenticated` `SELECT` (admin only), written only by the `cn_log_change` trigger. WhatsApp data is not copied here: it is read from project tadex-clients through the Edge Function `hub-china-read` (deployed there, checks is_admin in this project). Check: `tadex-china-rls-test.sql`.
 
+`cn_suppliers`, `cn_quotes`, `cn_cases.fx_usd_cny` (TADEX CHINA F2, `tadex-china-f2.sql`, migration `tadex_china_f2`, applied 8. 12. 2026): `anon` none; `authenticated` `SELECT, INSERT, UPDATE, DELETE`, RLS `is_admin()` only. Bank account: trigger `cn_supplier_bank` sets `bank_status` to `pending` on every new or changed account (old approved one kept in `bank_prev`) and refuses a direct change of the status; only the SECURITY DEFINER RPC `cn_approve_bank(id)` (checks `is_admin()`) approves. `cn_quote_check` keeps a quote on an item of the same case; one chosen quote per item (partial unique index). Both tables logged by `cn_log_change`. Check: `tadex-china-f2-test.sql`.
+
 `service_role` was never granted explicitly in our SQL (pre–30 Oct defaults covered it). New tables that a server must touch with the service key need an explicit `grant … to service_role`.
 
 ## Related

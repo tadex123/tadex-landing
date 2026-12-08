@@ -133,6 +133,94 @@ async function main() {
     const items = await a.textContent(".items");
     must(!/^Test/m.test(items) && !/Test\s+—/.test(items), "sačuvan artikl s krivom količinom");
   });
+  // ---------- F2: dobavljači, račun, EXW, kalkulacija (one page load: demo data lives in memory) ----------
+  await check("Admin F2", "novi dobavljač s računom → čeka odobrenje", async () => {
+    await a.goto(`${B}/china/?v=dobavljaci&preview=admin`);
+    await a.waitForSelector(".sup-item");
+    must(/1 račun čeka/.test(await a.textContent(".alert")), "nema upozorenja za demo račun");
+    await a.click("#sup-new");
+    await a.waitForSelector("#sup-form");
+    await a.fill('#sup-form [name="name_en"]', "E2E Hinges Co");
+    await a.fill('#sup-form [name="name_cn"]', "义乌测试五金");
+    await a.fill('#sup-form [name="uscc"]', "91330782MA2EAC043O"); // O nije dozvoljen
+    await a.fill('#sup-form [name="stand"]', "2-1-30003");
+    await a.fill('#sup-form [name="bank_holder"]', "E2E Hinges Co");
+    await a.fill('#sup-form [name="bank_account"]', "6222 0000 0000 3333");
+    await a.click("#sup-form button[type=submit]");
+    await a.waitForTimeout(300);
+    must(await a.$("#approve") === null && /Novi dobavljač/.test(await a.textContent("#sup-form h2")), "spremljen s krivim USCC");
+    await a.fill('#sup-form [name="uscc"]', "91330782MA2EAC0436");
+    await a.click("#sup-form button[type=submit]");
+    await a.waitForSelector("#approve");
+    must(/Račun čeka odobrenje/.test(await a.textContent(".bankset legend")), "status nije 'čeka'");
+    return "USCC provjeren, račun čeka";
+  });
+  await check("Admin F2", "Odobri račun → odobren, dnevnik", async () => {
+    await a.click("#approve");
+    await a.waitForFunction(() => /Račun odobren/.test(document.querySelector(".bankset legend")?.textContent || ""));
+    must(/Bankovni račun ODOBREN/.test(await a.textContent(".log")), "nema u dnevniku");
+  });
+  await check("Admin F2", "promjena odobrenog računa → UPOZORENJE, staro vs novo", async () => {
+    await a.fill('#sup-form [name="bank_account"]', "6222 0000 0000 4444");
+    await a.click("#sup-form button[type=submit]");
+    await a.waitForSelector(".bank-warn .cmp");
+    const cmp = await a.textContent(".bank-warn .cmp");
+    must(/3333/.test(cmp) && /4444/.test(cmp), `usporedba: ${cmp}`);
+    must(/UPOZORENJE: bankovni račun promijenjen/.test(await a.textContent(".log")), "dnevnik bez upozorenja");
+    await a.click("#approve");
+    await a.waitForFunction(() => /Račun odobren/.test(document.querySelector(".bankset legend")?.textContent || ""));
+  });
+  await check("Admin F2", "EXW ponude po artiklu + kalkulacija 10 % / QC 5 %", async () => {
+    await a.click('.tabs a[data-tab="case"]');
+    await a.waitForSelector(".q-item");
+    await a.click('.q-item[data-id="demo-1"]');
+    await a.waitForSelector("#add-item");
+    await a.fill('#add-item [name="product"]', "Šarke E2E");
+    await a.fill('#add-item [name="quantity"]', "2.000");
+    await a.click("#add-item button");
+    await a.waitForSelector(".exw-item");
+    const addQuote = async (supplierText, price) => {
+      const item = a.locator(".exw-item", { hasText: "Šarke E2E" });
+      await item.locator(".add-q summary").click();
+      const form = item.locator(".qform");
+      const val = await form.locator('[name="supplier_id"] option', { hasText: supplierText }).first().getAttribute("value");
+      await form.locator('[name="supplier_id"]').selectOption(val);
+      await form.locator('[name="price"]').fill(price);
+      await form.locator('[name="moq"]').fill("500");
+      await form.locator("button[type=submit]").click();
+    };
+    await addQuote("Yiwu Primjer Hardware", "3,60");
+    await a.waitForFunction(() => document.querySelectorAll(".quotes tbody tr").length === 1);
+    await addQuote("E2E Hinges Co", "3,20");
+    await a.waitForFunction(() => document.querySelectorAll(".quotes tbody tr").length === 2);
+    await a.fill("#fx", "8");
+    await a.click("#fx-form button");
+    await a.waitForFunction(() => document.querySelector('[data-t="cost"]')?.textContent === "$900.00");
+    const t = k => a.textContent(`[data-t="${k}"]`);
+    must(await t("goods") === "$990.00" && await t("margin") === "$90.00" && await t("qc") === "$49.50" && await t("ours") === "$139.50" && await t("customer") === "$1,039.50",
+      `prva ponuda: ${await t("goods")} ${await t("qc")} ${await t("ours")}`);
+    await a.locator(".quotes tbody tr", { hasText: "E2E Hinges Co" }).locator("input[type=radio]").check();
+    await a.waitForFunction(() => document.querySelector('[data-t="ours"]')?.textContent === "$124.00");
+    must(await t("cost") === "$800.00" && await t("qc") === "$44.00", "izbor ponude nije promijenio kalkulaciju");
+    must(/Kontrola kvalitete 5 %/.test(await a.textContent("#totals")), "nema 5 %");
+    const log = await a.textContent(".log");
+    must(/EXW ponuda dodana: ¥3\.20\/kom/.test(log) && /EXW ponuda izabrana/.test(log) && /tečaj RMB\/USD/.test(log), "dnevnik EXW nepotpun");
+    return "nabavna $800 · kupcu $880 · QC $44 · nama $124";
+  });
+  await check("Admin F2", "neodobren račun prodavača = upozorenje u kalkulaciji", async () => {
+    await a.click('.tabs a[data-tab="dobavljaci"]');
+    await a.waitForSelector(".sup-item");
+    await a.click('.sup-item:has-text("E2E Hinges Co")');
+    await a.waitForSelector("#sup-form");
+    await a.fill('#sup-form [name="bank_swift"]', "TESTCNBJ");
+    await a.click("#sup-form button[type=submit]");
+    await a.waitForSelector(".bank-warn");
+    await a.click('.tabs a[data-tab="case"]');
+    await a.click('.q-item[data-id="demo-1"]');
+    await a.waitForSelector(".warns");
+    must(/račun dobavljača E2E Hinges Co.*nije odobren/.test(await a.textContent(".warns")), "nema upozorenja");
+  });
+
   await check("Admin", "upiti: lijevak, filter, pretraga", async () => {
     await a.goto(`${B}/china/?v=upiti&preview=admin`);
     await a.waitForSelector("#rows tr");
@@ -164,7 +252,10 @@ async function main() {
       const cur = await p.evaluate(() => document.body.dataset.company);
       must(cur !== "china", `strana: ${cur}`);
     });
-    await check(label, "/china/ = Nemaš pristup, bez podataka", async () => {
+    await check(label, "/china/ i Dobavljači = Nemaš pristup, bez podataka", async () => {
+      await p.goto(`${B}/china/?v=dobavljaci&preview=${role}`);
+      await p.waitForSelector(".noaccess");
+      must(!/Yiwu Primjer|6222/.test(await p.textContent("main")), "vidi dobavljače");
       await p.goto(`${B}/china/?preview=${role}`);
       await p.waitForSelector(".noaccess");
       const txt = await p.textContent("main");
@@ -175,7 +266,7 @@ async function main() {
 
   // ---------- mobile ----------
   const m = await page("admin", { mobile: true });
-  for (const url of ["/china/", "/china/?id=demo-1", "/china/?v=upiti", "/"]) {
+  for (const url of ["/china/", "/china/?id=demo-1", "/china/?v=upiti", "/china/?v=dobavljaci", "/china/?v=dobavljaci&id=demo-sup-2", "/"]) {
     await check("Mobitel 375", `bez širenja: ${url}`, async () => {
       await m.goto(`${B}${url}${url.includes("?") ? "&" : "?"}preview=admin`);
       await m.waitForTimeout(500);

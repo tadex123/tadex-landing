@@ -15,11 +15,21 @@ const ICON = {
   x: '<path d="M6 6l12 12M18 6L6 18"/>',
   search: '<circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4-4"/>',
   chev: '<path d="M9 6l6 6-6 6"/>',
+  warn: '<path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17v.5"/>',
+  ok: '<path d="M5 12l4 4 10-10"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
 };
 const icon = k => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg>`;
 
 let me = null;
 let cache = null; // { leads, cases, rows }
+let suppliersCache = null;
+async function suppliers(force = false) {
+  if (!suppliersCache || force) suppliersCache = await store.listSuppliers();
+  return suppliersCache;
+}
+const bankBadge = s => `<span class="bank b-${esc(s.bank_status)}">${s.bank_status === "pending" ? icon("warn") : s.bank_status === "approved" ? icon("ok") : ""}${esc(model.BANK[s.bank_status] || "")}</span>`;
+const num = v => { const n = model.parseQty(v); return Number.isNaN(n) ? NaN : n; };
 
 function toast(text, bad) {
   const t = $("#toast"); t.textContent = text; t.className = "on" + (bad ? " bad" : "");
@@ -29,6 +39,10 @@ function dbMessage(error) {
   const blob = `${error && error.message || ""} ${error && error.details || ""}`;
   if ((error && error.code) === "42501" || /permission denied|row-level security|Unauthorized|403/i.test(blob)) return "Nemaš pravo za ovu radnju.";
   if ((error && error.code) === "42P01" || /relation .*cn_|Could not find the table/i.test(blob)) return "TADEX CHINA baza još nije uključena.";
+  if (/odobrava samo/.test(blob)) return "Račun se odobrava samo dugmetom „Odobri račun”.";
+  if (/Nema računa koji čeka/.test(blob)) return "Ovaj račun ne čeka odobrenje.";
+  if (/cn_suppliers_uscc|uscc/i.test(blob)) return "USCC kod nije ispravan.";
+  if ((error && error.code) === "23503" || /violates foreign key/i.test(blob)) return "Dobavljač ima ponude, ne može se obrisati.";
   if (/WhatsApp podaci/.test(blob)) return "WhatsApp podaci se trenutno ne mogu učitati. Pokušaj za minut.";
   if (/Failed to fetch|NetworkError|network/i.test(blob)) return "Nema veze s internetom. Pokušaj ponovo.";
   return "Radnja nije uspjela. Pokušaj ponovo.";
@@ -98,7 +112,11 @@ async function renderDossier(id, status) {
   catch (error) { box.innerHTML = `<p class="msg bad">${esc(dbMessage(error))}</p>`; return; }
   if (!c) { box.innerHTML = '<p class="msg">Ovaj razgovor više ne postoji.</p>'; return; }
   const caseRow = cache.cases.find(x => x.conversation_id === id) || null;
-  const [items, log] = caseRow ? await Promise.all([store.listItems(caseRow.id), store.listLog(caseRow.id)]) : [[], []];
+  const [items, log, quotes, sups] = await Promise.all([
+    caseRow ? store.listItems(caseRow.id) : [], caseRow ? store.listLog(caseRow.id) : [], caseRow ? store.listQuotes(caseRow.id) : [], suppliers()]);
+  const fx = caseRow && caseRow.fx_usd_cny ? Number(caseRow.fx_usd_cny) : null;
+  const k5 = model.calc({ items, quotes, suppliers: sups, fx });
+  const supById = new Map(sups.map(x => [x.id, x]));
   const row = model.joinRows([c], caseRow ? [caseRow] : [])[0];
   const l = c.lead || {}, k = c.contact || {};
   const auto = model.autoStatus(c.lead);
@@ -146,7 +164,7 @@ async function renderDossier(id, status) {
 
     <section class="d-sec" aria-labelledby="s3"><h3 id="s3"><span>03</span>Artikli i količine</h3>
       ${l.product ? `<p class="from-wa"><span>Iz WhatsAppa</span>${esc(l.product)}${l.quantity ? ` · ${esc(l.quantity)}` : ""}</p>` : ""}
-      <ul class="items">${items.map(it => `<li><span class="it-name">${esc(it.product)}</span><span class="it-qty">${it.quantity != null ? esc(Number(it.quantity).toLocaleString("bs-BA")) : "—"} ${esc(it.unit)}</span>
+      <ul class="items">${items.map(it => `<li><span class="it-name">${esc(it.product)}</span><span class="it-qty">${it.quantity != null ? esc(Number(it.quantity).toLocaleString("hr-HR")) : "—"} ${esc(it.unit)}</span>
         <button type="button" class="ic-btn" data-del="${esc(it.id)}" aria-label="Obriši ${esc(it.product)}">${icon("x")}</button></li>`).join("")}</ul>
       <form class="add-item" id="add-item" autocomplete="off">
         <input name="product" placeholder="Artikl, npr. Šarke 3D sa usporivačem" maxlength="300" required aria-label="Artikl">
@@ -156,11 +174,69 @@ async function renderDossier(id, status) {
       </form>
     </section>
 
-    <section class="d-sec later" aria-labelledby="s4"><h3 id="s4"><span>04</span>EXW Yiwu ponude prodavača</h3>
-      <p>Ovdje dolaze 2–3 potvrđene EXW ponude po artiklu: prodavač i štand, cijena/kom u RMB, MOQ, kom/karton, karton (dimenzije, težina), rok izrade, važenje, fapiao, izvor (Yiwugo chat · sourcing@ · WeChat). <b>Faza 2.</b></p>
+    <section class="d-sec" aria-labelledby="s4"><h3 id="s4"><span>04</span>EXW Yiwu ponude prodavača</h3>
+      ${!items.length ? '<p class="hint">Prvo dodaj artikl u 03, pa ovdje unesi 2–3 EXW ponude prodavača za njega.</p>' : ""}
+      ${items.length && !sups.length ? `<p class="hint">Još nemaš nijednog dobavljača. <a ${linkAttrs("dobavljaci")}>Dodaj dobavljača</a>, pa unesi ponudu.</p>` : ""}
+      ${items.map(it => {
+        const qs = quotes.filter(q => q.item_id === it.id);
+        return `<article class="exw-item">
+          <header><strong>${esc(it.product)}</strong><span>${it.quantity != null ? esc(Number(it.quantity).toLocaleString("hr-HR")) : "—"} ${esc(it.unit)}</span><span class="exw-n">${qs.length} ${qs.length === 1 ? "ponuda" : "ponude"}</span></header>
+          ${qs.length ? `<div class="tscroll"><table class="quotes"><thead><tr><th>Izabrana</th><th>Prodavač</th><th>EXW/kom</th><th>MOQ</th><th>Kom/karton</th><th>Karton</th><th>Rok</th><th>Važi do</th><th>Fapiao</th><th>Izvor</th><th></th></tr></thead><tbody>
+            ${qs.map(q => { const sp = supById.get(q.supplier_id); return `<tr class="${q.chosen ? "on" : ""}">
+              <td data-k="Izabrana"><input type="radio" name="pick-${esc(it.id)}" data-pick="${esc(q.id)}" data-item="${esc(it.id)}" ${q.chosen ? "checked" : ""} aria-label="Izaberi ovu ponudu"></td>
+              <td data-k="Prodavač"><a ${linkAttrs("dobavljaci", q.supplier_id)}>${esc(sp ? sp.name_en || sp.name_cn : "—")}</a>${sp && sp.stand ? `<span class="muted"> · ${esc(sp.stand)}</span>` : ""}${sp && sp.bank_status !== "approved" ? `<br>${bankBadge(sp)}` : ""}</td>
+              <td data-k="EXW/kom" class="mono">${esc(model.fmtPrice(q.price, q.currency))}</td>
+              <td data-k="MOQ">${q.moq != null ? esc(Number(q.moq).toLocaleString("hr-HR")) : "—"}</td>
+              <td data-k="Kom/karton">${q.pcs_per_carton != null ? esc(q.pcs_per_carton) : "—"}</td>
+              <td data-k="Karton">${esc([q.carton_dims, q.carton_kg != null ? `${q.carton_kg} kg` : ""].filter(Boolean).join(" · ") || "—")}</td>
+              <td data-k="Rok">${q.lead_days != null ? `${esc(q.lead_days)} d` : "—"}</td>
+              <td data-k="Važi do">${q.valid_until ? esc(new Date(q.valid_until).toLocaleDateString("bs-BA")) : "—"}</td>
+              <td data-k="Fapiao">${q.fapiao ? "Da" : "Ne"}</td>
+              <td data-k="Izvor">${esc((model.SOURCES.find(x => x[0] === q.source) || ["", q.source])[1])}</td>
+              <td><button type="button" class="ic-btn" data-delq="${esc(q.id)}" aria-label="Obriši ponudu">${icon("x")}</button></td></tr>`; }).join("")}
+          </tbody></table></div>` : '<p class="hint">Još nema ponude za ovaj artikl.</p>'}
+          ${sups.length ? `<details class="add-q"><summary>${icon("plus")} Dodaj EXW ponudu</summary>
+            <form class="qform" data-item="${esc(it.id)}" autocomplete="off">
+              <label class="w2">Prodavač<select name="supplier_id" required><option value="">Izaberi…</option>${sups.map(x => `<option value="${esc(x.id)}">${esc(model.supplierName(x))}${x.stand ? ` · ${esc(x.stand)}` : ""}</option>`).join("")}</select></label>
+              <label>Cijena/kom<input name="price" inputmode="decimal" required placeholder="3,20"></label>
+              <label>Valuta<select name="currency"><option value="CNY">RMB ¥</option><option value="USD">USD $</option></select></label>
+              <label>MOQ<input name="moq" inputmode="decimal"></label>
+              <label>Kom/karton<input name="pcs_per_carton" inputmode="decimal"></label>
+              <label>Karton (cm)<input name="carton_dims" maxlength="60" placeholder="60×40×35"></label>
+              <label>Karton kg<input name="carton_kg" inputmode="decimal"></label>
+              <label>Rok (dana)<input name="lead_days" inputmode="numeric"></label>
+              <label>Važi do<input name="valid_until" type="date"></label>
+              <label>Izvor<select name="source">${model.SOURCES.map(([v, l]) => `<option value="${v}">${esc(l)}</option>`).join("")}</select></label>
+              <label class="chk"><input type="checkbox" name="fapiao"> Fapiao</label>
+              <label class="w2">Napomena<input name="note" maxlength="1000"></label>
+              <button class="btn" type="submit">Spremi ponudu</button>
+            </form></details>` : ""}
+        </article>`;
+      }).join("")}
     </section>
 
-    <section class="d-sec" aria-labelledby="s5"><h3 id="s5"><span>05</span>Kalkulacija i poslana ponuda</h3>
+    <section class="d-sec" aria-labelledby="s5"><h3 id="s5"><span>05</span>Kalkulacija</h3>
+      <form class="fx" id="fx-form"><label for="fx">Tečaj</label><span>1 USD =</span><input id="fx" inputmode="decimal" value="${fx != null ? esc(String(fx).replace(".", ",")) : ""}" placeholder="7,10"><span>RMB</span><button class="btn ghost" type="submit">Spremi tečaj</button></form>
+      ${k5.lines.length ? `<div class="tscroll"><table class="calc"><thead><tr><th>Artikl</th><th>Prodavač</th><th>Količina</th><th>EXW/kom</th><th>Nabavna</th><th>Kupcu/kom</th><th>Roba kupcu</th></tr></thead><tbody>
+        ${k5.lines.map(l => `<tr><td data-k="Artikl">${esc(l.item.product)}</td>
+          <td data-k="Prodavač">${l.supplier ? esc(l.supplier.name_en || l.supplier.name_cn) : "—"}${l.quote && !l.chosen && l.quotes > 1 ? '<span class="muted"> · najjeftinija</span>' : ""}</td>
+          <td data-k="Količina">${l.qty != null ? esc(l.qty.toLocaleString("hr-HR")) : "—"}</td>
+          <td data-k="EXW/kom" class="mono">${l.unitUsd != null ? esc(model.fmtUsd(l.unitUsd, 4)) : "—"}</td>
+          <td data-k="Nabavna" class="mono">${esc(model.fmtUsd(l.costUsd))}</td>
+          <td data-k="Kupcu/kom" class="mono">${l.unitCustomerUsd != null ? esc(model.fmtUsd(l.unitCustomerUsd, 4)) : "—"}</td>
+          <td data-k="Roba kupcu" class="mono">${l.costUsd != null ? esc(model.fmtUsd(l.costUsd * (1 + model.MARGIN))) : "—"}</td></tr>`).join("")}
+      </tbody></table></div>
+      <dl class="totals" id="totals">
+        <dt>Nabavna · EXW Yiwu</dt><dd data-t="cost">${esc(model.fmtUsd(k5.costUsd))}</dd>
+        <dt>Roba za kupca <small>+10 %, skriveno u cijeni</small></dt><dd data-t="goods">${esc(model.fmtUsd(k5.goodsUsd))}</dd>
+        <dt>Naša zarada na robi</dt><dd data-t="margin">${esc(model.fmtUsd(k5.marginUsd))}</dd>
+        <dt>Kontrola kvalitete ${Math.round(k5.qcRate * 100)} % <small>odvojen račun · 5 % do 20.000 $, 4 % od 20.000 $</small></dt><dd data-t="qc">${esc(model.fmtUsd(k5.qcUsd))}</dd>
+        <dt class="ours">Ukupno ostaje nama</dt><dd class="ours" data-t="ours">${esc(model.fmtUsd(k5.oursUsd))}</dd>
+        <dt>Kupac plaća ukupno <small>roba + kontrola kvalitete, bez prijevoza</small></dt><dd data-t="customer">${esc(model.fmtUsd(k5.customerUsd))}</dd>
+      </dl>
+      ${k5.warnings.length ? `<ul class="warns">${k5.warnings.map(w => `<li>${icon("warn")}${esc(w)}</li>`).join("")}</ul>` : ""}
+      ${!k5.complete && k5.lines.length ? '<p class="hint">Zbir je djelimičan dok svi artikli nemaju ponudu, količinu i tečaj.</p>' : ""}` : '<p class="hint">Kalkulacija se računa sama čim artikl u 03 dobije EXW ponudu u 04.</p>'}
+      <h4 class="sub-h">Ponuda s WhatsAppa</h4>
       <dl class="kv">
         <dt>Ponuda</dt><dd>${esc({ none: "Nije poslana", queued: "U redu za slanje", draft_ready: "Nacrt spreman", sent: "Poslana" }[l.offer_status] || "Nije poslana")}</dd>
         <dt>Poslana</dt><dd>${l.offer_sent_at ? when(l.offer_sent_at) : "—"}</dd>
@@ -168,7 +244,6 @@ async function renderDossier(id, status) {
         <dt>Dogovoreno</dt><dd class="strong">${esc(l.agreed_price || "—")}</dd>
         <dt>Spreman za uplatu</dt><dd>${l.payment_ready_at ? when(l.payment_ready_at) : "—"}</dd>
       </dl>
-      <p class="later-note">Kalkulacija iz EXW ponuda (prijevoz, carina, provizija) dolazi u fazi 2.</p>
     </section>
 
     <section class="d-sec later" aria-labelledby="s6"><h3 id="s6"><span>06</span>Uplate</h3>
@@ -217,6 +292,43 @@ async function renderDossier(id, status) {
     try { const cr = await ensure(); await store.addItem({ case_id: cr.id, product, quantity: qty, unit: f.unit.value, sort: items.length }); toast("Artikl dodan"); await refresh(); }
     catch (error) { toast(dbMessage(error), true); if (b) b.disabled = false; }
   });
+  $("#fx-form").addEventListener("submit", async e => {
+    e.preventDefault();
+    const raw = $("#fx").value.trim(), v = raw ? num(raw) : null;
+    if (raw && (Number.isNaN(v) || v < 1 || v > 20)) { toast("Tečaj upiši kao broj, npr. 7,10.", true); return; }
+    const b = e.submitter; if (b) b.disabled = true;
+    try { const cr = await ensure(); await store.updateCase(cr.id, { fx_usd_cny: v }); toast("Tečaj spremljen"); await refresh(); }
+    catch (error) { toast(dbMessage(error), true); if (b) b.disabled = false; }
+  });
+  $$(".qform", box).forEach(f => f.addEventListener("submit", async e => {
+    e.preventDefault();
+    const g = n => f.elements[n].value.trim();
+    const row = { item_id: f.dataset.item, supplier_id: g("supplier_id"), currency: g("currency"), source: g("source"), carton_dims: g("carton_dims"),
+      note: g("note"), fapiao: f.elements.fapiao.checked, valid_until: g("valid_until") || null };
+    for (const k of ["price", "moq", "pcs_per_carton", "carton_kg", "lead_days"]) {
+      const v = g(k) ? num(g(k)) : null;
+      if (Number.isNaN(v)) { toast("Brojevi moraju biti veći od nule.", true); f.elements[k].focus(); return; }
+      row[k] = k === "lead_days" && v != null ? Math.round(v) : v;
+    }
+    if (!row.supplier_id || !row.price) { toast("Izaberi prodavača i upiši cijenu.", true); return; }
+    const b = e.submitter; if (b) b.disabled = true;
+    try {
+      const cr = await ensure();
+      row.case_id = cr.id;
+      row.chosen = !quotes.some(q => q.item_id === row.item_id && q.chosen) && !quotes.some(q => q.item_id === row.item_id);
+      await store.addQuote(row); toast("EXW ponuda spremljena"); await refresh();
+    } catch (error) { toast(dbMessage(error), true); if (b) b.disabled = false; }
+  }));
+  $$("[data-pick]", box).forEach(r => r.addEventListener("change", async () => {
+    try { await store.chooseQuote(r.dataset.item, r.dataset.pick); toast("Ponuda izabrana za kalkulaciju"); await refresh(); }
+    catch (error) { toast(dbMessage(error), true); }
+  }));
+  $$("[data-delq]", box).forEach(b => b.addEventListener("click", async () => {
+    if (!confirm("Obrisati ovu EXW ponudu?")) return;
+    b.disabled = true;
+    try { await store.deleteQuote(b.dataset.delq); toast("Ponuda obrisana"); await refresh(); }
+    catch (error) { toast(dbMessage(error), true); b.disabled = false; }
+  }));
   $$("[data-del]", box).forEach(b => b.addEventListener("click", async () => {
     if (!confirm("Obrisati ovaj artikl iz case-a?")) return;
     b.disabled = true;
@@ -258,16 +370,112 @@ async function renderUpiti(route) {
   $("#q").addEventListener("input", e => { listState.q = e.target.value; draw(); });
 }
 
+// ---------- Dobavljači (Yiwu) ----------
+const supState = { q: "" };
+const SUP_FIELDS = [
+  ["name_en", "Naziv (EN)", 200], ["name_cn", "Naziv (中文)", 200], ["uscc", "USCC kod (统一社会信用代码)", 18],
+  ["market", "Tržnica", 200], ["stand", "Štand", 100], ["category", "Roba", 200],
+  ["contact_name", "Kontakt osoba", 120], ["phone", "Telefon", 60], ["wechat", "WeChat", 120], ["email", "Email", 200],
+];
+const BANK_FIELDS = [["bank_holder", "Vlasnik računa", 200], ["bank_name", "Banka", 200], ["bank_account", "Broj računa", 80], ["bank_swift", "SWIFT", 20]];
+async function renderSuppliers(route) {
+  const [list, qrows] = await Promise.all([suppliers(true), store.countQuotesBySupplier()]);
+  const qn = qrows.reduce((m, r) => (m[r.supplier_id] = (m[r.supplier_id] || 0) + 1, m), {});
+  const pending = list.filter(x => x.bank_status === "pending");
+  const isNew = new URLSearchParams(location.search).get("novi") === "1";
+  const sel = route.id ? list.find(x => x.id === route.id) || null : null;
+  app.innerHTML = `
+    <div class="head">
+      <div><h1>Dobavljači u Yiwuu</h1><p class="sub">Imenik prodavača: firma, štand na tržnici, kontakt i bankovni račun. Novi ili promijenjen račun čeka tvoje odobrenje prije bilo kakve uplate.</p></div>
+      <a class="btn" id="sup-new" href="${esc(withPreview("/china/?v=dobavljaci&novi=1"))}">${icon("plus")} Novi dobavljač</a>
+    </div>
+    ${pending.length ? `<p class="alert" role="alert">${icon("warn")} <b>${pending.length} ${pending.length === 1 ? "račun čeka" : "računa čeka"} odobrenje.</b> Ne plaćaj na taj račun dok ga ne provjeriš i odobriš.</p>` : ""}
+    <div class="sup-wrap${sel || isNew ? " has-id" : ""}">
+      <div class="sup-list">
+        <label class="search">${icon("search")}<input id="sq" type="search" placeholder="Naziv, štand, USCC, WeChat, roba" value="${esc(supState.q)}" aria-label="Pretraga dobavljača"></label>
+        <ol id="sup-rows" class="sup-rows"></ol>
+      </div>
+      <section class="sup-edit" id="sup-edit">${sel || isNew ? "" : '<div class="d-empty"><p>Izaberi dobavljača ili dodaj novog.</p></div>'}</section>
+    </div>`;
+  const draw = () => {
+    $("#sup-rows").innerHTML = model.filterSuppliers(list, supState.q).map(x => `
+      <li><a class="sup-item${sel && sel.id === x.id ? " on" : ""}" ${linkAttrs("dobavljaci", x.id)}>
+        <span class="q-top"><strong>${esc(x.name_en || x.name_cn)}</strong>${bankBadge(x)}</span>
+        ${x.name_en && x.name_cn ? `<span class="cn">${esc(x.name_cn)}</span>` : ""}
+        <span class="q-meta">${esc([x.stand, x.category].filter(Boolean).join(" · ") || "—")}<span>${qn[x.id] || 0} ${(qn[x.id] || 0) === 1 ? "ponuda" : "ponuda"}</span></span>
+      </a></li>`).join("") || `<li class="q-empty">${list.length ? "Ništa ne odgovara pretrazi." : "Još nema dobavljača. Dodaj prvog."}</li>`;
+  };
+  draw();
+  $("#sq").addEventListener("input", e => { supState.q = e.target.value; draw(); });
+  $("#sup-new").addEventListener("click", e => { e.preventDefault(); history.pushState(null, "", e.currentTarget.getAttribute("href")); render(); });
+  if (sel || isNew) await renderSupplierEditor(sel);
+}
+
+async function renderSupplierEditor(sup) {
+  const box = $("#sup-edit");
+  const log = sup ? await store.supplierLog(sup.id) : [];
+  const v = k => esc(sup ? sup[k] ?? "" : "");
+  const prev = sup && sup.bank_prev;
+  box.innerHTML = `
+    <a class="d-back" ${linkAttrs("dobavljaci")}>${icon("back")} Svi dobavljači</a>
+    <form id="sup-form" class="sup-form" autocomplete="off" novalidate>
+      <h2>${sup ? esc(model.supplierName(sup)) : "Novi dobavljač"}</h2>
+      <fieldset><legend>Firma i štand</legend>
+        ${SUP_FIELDS.map(([k, label, max]) => `<label class="${k === "market" || k === "category" ? "w2" : ""}">${esc(label)}<input name="${k}" maxlength="${max}" value="${v(k)}"${k === "uscc" ? ' spellcheck="false" autocapitalize="characters"' : ""}></label>`).join("")}
+        <label class="w2">Napomena<textarea name="note" rows="2" maxlength="3000">${v("note")}</textarea></label>
+      </fieldset>
+      <fieldset class="bankset b-${esc(sup ? sup.bank_status : "none")}"><legend>Bankovni račun ${sup ? bankBadge(sup) : ""}</legend>
+        ${sup && sup.bank_status === "pending" ? `<div class="bank-warn" role="alert">${icon("warn")}<div><b>${prev ? "Račun je promijenjen." : "Novi račun."} Ne plaćaj dok ga ne odobriš.</b>
+          <p>Provjeri račun direktno s prodavačem (poziv ili WeChat glasom, ne samo poruka) i da vlasnik računa odgovara firmi i USCC kodu.</p>
+          ${prev ? `<dl class="cmp"><dt>Prije (odobren)</dt><dd>${esc([prev.bank_holder, prev.bank_name, prev.bank_account, prev.bank_swift].filter(Boolean).join(" · "))}</dd>
+            <dt>Sada (novo)</dt><dd>${esc([sup.bank_holder, sup.bank_name, sup.bank_account, sup.bank_swift].filter(Boolean).join(" · "))}</dd></dl>` : ""}
+          <button type="button" class="btn danger" id="approve">Odobri račun</button></div></div>` : ""}
+        ${sup && sup.bank_status === "approved" ? `<p class="hint">Odobrio ${esc(sup.bank_approved_by || "")} · ${esc(model.fmtBoth(sup.bank_approved_at))}</p>` : ""}
+        ${BANK_FIELDS.map(([k, label, max]) => `<label class="${k === "bank_account" ? "w2" : ""}">${esc(label)}<input name="${k}" maxlength="${max}" value="${v(k)}" spellcheck="false"></label>`).join("")}
+      </fieldset>
+      <div class="sup-actions"><button class="btn" type="submit">${sup ? "Spremi izmjene" : "Dodaj dobavljača"}</button></div>
+    </form>
+    ${sup ? `<section class="d-sec"><h3><span>·</span>Dnevnik dobavljača</h3>
+      <ol class="log">${log.map(e => `<li><time datetime="${esc(e.at)}">${esc(model.fmtBoth(e.at))}</time><span class="log-who">${esc(e.actor_email || "Hub")}</span><p>${esc(model.describeLog(e))}</p></li>`).join("") || "<li><p>Nema zapisa.</p></li>"}</ol></section>` : ""}`;
+  if (!matchMedia("(min-width: 980px)").matches) window.scrollTo(0, 0);
+
+  $("#sup-form").addEventListener("submit", async e => {
+    e.preventDefault();
+    const f = e.target, row = {};
+    for (const [k] of [...SUP_FIELDS, ...BANK_FIELDS, ["note"]]) row[k] = f.elements[k].value.trim();
+    row.uscc = row.uscc.toUpperCase().replace(/\s/g, "") || null;
+    if (!row.name_en && !row.name_cn) { toast("Upiši naziv firme (EN ili kineski).", true); f.elements.name_en.focus(); return; }
+    if (!model.validUscc(row.uscc)) { toast("USCC kod ima 18 znakova (brojevi i velika slova bez I, O, S, V, Z).", true); f.elements.uscc.focus(); return; }
+    const bankChanged = sup ? BANK_FIELDS.some(([k]) => (sup[k] || "") !== row[k]) : BANK_FIELDS.some(([k]) => row[k]);
+    if (sup && bankChanged && sup.bank_status === "approved" &&
+        !confirm("Mijenjaš ODOBREN bankovni račun. Novi račun će čekati tvoje odobrenje i do tada se na njega ne plaća. Nastaviti?")) return;
+    const b = e.submitter; if (b) b.disabled = true;
+    try {
+      const saved = await store.saveSupplier(row, sup ? sup.id : null);
+      toast(bankChanged && saved.bank_status === "pending" ? "Spremljeno · račun čeka odobrenje" : "Dobavljač spremljen", bankChanged && saved.bank_status === "pending");
+      suppliersCache = null; go({ view: "dobavljaci", id: saved.id });
+    } catch (error) { toast(dbMessage(error), true); if (b) b.disabled = false; }
+  });
+  $("#approve")?.addEventListener("click", async e => {
+    const acct = [sup.bank_holder, sup.bank_account].filter(Boolean).join(", ");
+    if (!confirm(`Odobriti račun ${acct}? Potvrdi samo ako si ga provjerio direktno s prodavačem.`)) return;
+    e.currentTarget.disabled = true;
+    try { await store.approveBank(sup.id); toast("Račun odobren"); suppliersCache = null; go({ view: "dobavljaci", id: sup.id }); }
+    catch (error) { toast(dbMessage(error), true); e.currentTarget.disabled = false; }
+  });
+}
+
 function renderNoAccess() {
   app.innerHTML = `<div class="noaccess"><h1>Nemaš pristup</h1><p>TADEX CHINA je samo za admina.</p><a class="btn" href="/">Nazad u Hub</a></div>`;
 }
 
 async function render() {
   const route = model.parseRoute(location.search);
-  document.title = `${route.view === "upiti" ? "Upiti" : "Case file"} · TADEX CHINA · TADEX Hub`;
+  document.title = `${{ upiti: "Upiti", dobavljaci: "Dobavljači" }[route.view] || "Case file"} · TADEX CHINA · TADEX Hub`;
   $$(".tabs a").forEach(a => a.setAttribute("aria-current", String(a.dataset.tab === route.view)));
   try {
     if (route.view === "upiti") return await renderUpiti(route);
+    if (route.view === "dobavljaci") return await renderSuppliers(route);
     return await renderCaseFile(route);
   } catch (error) {
     app.innerHTML = `<p class="msg bad">${esc(dbMessage(error))}</p>`;

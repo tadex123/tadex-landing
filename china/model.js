@@ -68,12 +68,13 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export function parseRoute(search) {
   const p = new URLSearchParams(search || "");
   const id = p.get("id") || "";
-  const view = p.get("v") === "upiti" ? "upiti" : "case";
+  const v = p.get("v");
+  const view = v === "upiti" || v === "dobavljaci" ? v : "case";
   return { view, id: UUID.test(id) || /^demo-/.test(id) ? id : "", status: STATUS_IDS.includes(p.get("s")) ? p.get("s") : "" };
 }
 export function hrefFor({ view = "case", id = "", status = "" } = {}) {
   const p = new URLSearchParams();
-  if (view === "upiti") p.set("v", "upiti");
+  if (view === "upiti" || view === "dobavljaci") p.set("v", view);
   if (status) p.set("s", status);
   if (id) p.set("id", id);
   const s = p.toString();
@@ -118,10 +119,22 @@ export function timeline(row, log = []) {
   for (const e of log) ev.push({ at: e.at, who: e.actor_email || "Hub", text: describeLog(e) });
   return ev.filter(e => e.at).sort((a, b) => String(b.at).localeCompare(String(a.at)));
 }
-const FIELD = { status: "status", note: "napomena", product: "artikl", quantity: "količina", unit: "jedinica" };
+const FIELD = { status: "status", note: "napomena", product: "artikl", quantity: "količina", unit: "jedinica", fx_usd_cny: "tečaj RMB/USD",
+  price: "cijena", currency: "valuta", moq: "MOQ", chosen: "izabrana", lead_days: "rok (dana)", valid_until: "važi do" };
 export function describeLog(e) {
-  const what = e.entity === "cn_case_items" ? "Artikl" : "Case";
+  const what = e.entity === "cn_case_items" ? "Artikl" : e.entity === "cn_quotes" ? "EXW ponuda" : e.entity === "cn_suppliers" ? "Dobavljač" : "Case";
   const d = e.detail || {};
+  if (e.entity === "cn_quotes") {
+    if (e.action === "insert") return `EXW ponuda dodana: ${fmtPrice(d.price, d.currency)}/kom${d.chosen ? " (izabrana)" : ""}`;
+    if (e.action === "delete") return `EXW ponuda obrisana: ${fmtPrice(d.price, d.currency)}/kom`;
+    if (d.chosen && Object.keys(d).length === 1) return d.chosen.poslije ? "EXW ponuda izabrana" : "EXW ponuda više nije izabrana";
+  }
+  if (e.entity === "cn_suppliers") {
+    if (e.action === "insert") return `Dobavljač dodan: ${d.name_en || d.name_cn || ""}`;
+    if (e.action === "delete") return `Dobavljač obrisan: ${d.name_en || d.name_cn || ""}`;
+    if (d.bank_status && d.bank_status.poslije === "approved") return "Bankovni račun ODOBREN";
+    if (d.bank_account || d.bank_holder || d.bank_name || d.bank_swift) return "UPOZORENJE: bankovni račun promijenjen, čeka odobrenje";
+  }
   if (e.action === "insert") return e.entity === "cn_case_items" ? `Artikl dodan: ${d.product || ""}${d.quantity ? ` × ${d.quantity} ${d.unit || ""}` : ""}`.trim() : "Case otvoren u Hubu";
   if (e.action === "delete") return e.entity === "cn_case_items" ? `Artikl obrisan: ${d.product || ""}` : "Case obrisan";
   const parts = Object.entries(d).map(([k, v]) => {
@@ -138,4 +151,84 @@ export function parseQty(v) {
   if (!s) return null;
   const n = Number(/^\d{1,3}(\.\d{3})+$/.test(s) ? s.replace(/\./g, "") : s.replace(",", "."));
   return Number.isFinite(n) && n > 0 ? n : NaN;
+}
+
+// ---------- F2: dobavljači, EXW ponude, kalkulacija ----------
+/** Tadija 08.12.: +10 % is hidden in the product price; quality control is billed afterwards on a separate invoice:
+ *  5 % below 20,000 USD, 4 % from 20,000 USD. Base for QC and for the threshold = goods value for the customer (with the 10 %). */
+export const MARGIN = 0.10;
+export const QC_THRESHOLD_USD = 20000;
+export const qcRate = goodsUsd => (goodsUsd >= QC_THRESHOLD_USD ? 0.04 : 0.05);
+const r2 = n => Math.round(n * 100) / 100;
+
+/** Unit price in USD. CNY needs the case rate (RMB per 1 USD). */
+export function toUsd(price, currency, fx) {
+  const p = Number(price);
+  if (!(p > 0)) return null;
+  if (currency === "USD") return p;
+  const f = Number(fx);
+  return f > 0 ? p / f : null;
+}
+
+/**
+ * Calculation for one case from its items and EXW quotes (the chosen quote per item, else the cheapest).
+ * Returns per-line numbers and totals in USD, plus warnings (missing quote / quantity / rate, unapproved bank account).
+ */
+export function calc({ items = [], quotes = [], suppliers = [], fx = null } = {}) {
+  const sup = new Map(suppliers.map(s => [s.id, s]));
+  const warnings = [];
+  const lines = items.map(it => {
+    const qs = quotes.filter(q => q.item_id === it.id);
+    const pick = qs.find(q => q.chosen) || [...qs].sort((a, b) => (toUsd(a.price, a.currency, fx) ?? Infinity) - (toUsd(b.price, b.currency, fx) ?? Infinity))[0] || null;
+    const qty = Number(it.quantity) > 0 ? Number(it.quantity) : null;
+    const unitUsd = pick ? toUsd(pick.price, pick.currency, fx) : null;
+    const s = pick ? sup.get(pick.supplier_id) : null;
+    const line = { item: it, quote: pick, chosen: !!(pick && pick.chosen), supplier: s || null, quotes: qs.length, qty, unitUsd,
+      costUsd: unitUsd != null && qty != null ? unitUsd * qty : null };
+    line.unitCustomerUsd = unitUsd != null ? unitUsd * (1 + MARGIN) : null;
+    if (!qs.length) warnings.push(`${it.product}: nema EXW ponude`);
+    else if (unitUsd == null) warnings.push(`${it.product}: upiši tečaj RMB/USD`);
+    if (qty == null) warnings.push(`${it.product}: nema količine`);
+    if (pick && pick.moq && qty != null && qty < Number(pick.moq)) warnings.push(`${it.product}: količina ${qty} je ispod MOQ ${pick.moq}`);
+    if (s && s.bank_status !== "approved") warnings.push(`${it.product}: račun dobavljača ${supplierName(s)} nije odobren`);
+    return line;
+  });
+  const complete = lines.length > 0 && lines.every(l => l.costUsd != null);
+  const cost = lines.reduce((sum, l) => sum + (l.costUsd || 0), 0);
+  const goods = cost * (1 + MARGIN);
+  const rate = qcRate(goods);
+  const qc = goods * rate;
+  return {
+    lines, warnings, complete,
+    costUsd: r2(cost),                 // nabavna, zbir EXW Yiwu
+    goodsUsd: r2(goods),               // cijena robe za kupca (+10 % skriveno)
+    marginUsd: r2(goods - cost),       // naša zarada na robi
+    qcRate: rate,                      // 0.05 ili 0.04
+    qcUsd: r2(qc),                     // kontrola kvalitete, odvojen račun
+    oursUsd: r2(goods - cost + qc),    // ukupno ostaje nama
+    customerUsd: r2(goods + qc),       // kupac plaća ukupno (roba + QC)
+  };
+}
+
+export const supplierName = s => (s ? [s.name_en, s.name_cn].filter(Boolean).join(" · ") || "Bez imena" : "—");
+export const BANK = { none: "Nema računa", pending: "Račun čeka odobrenje", approved: "Račun odobren" };
+/** 统一社会信用代码: 18 characters, no I, O, S, V, Z. Empty is allowed. */
+export const validUscc = v => !v || /^[0-9A-HJ-NP-RTUW-Y]{18}$/.test(v);
+export const SOURCES = [["market", "Tržnica (štand)"], ["yiwugo", "Yiwugo chat"], ["sourcing", "sourcing@ mail"], ["wechat", "WeChat"], ["other", "Drugo"]];
+
+export function fmtUsd(n, maxDigits = 2) {
+  if (n == null || !Number.isFinite(n)) return "—";
+  return "$" + n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: maxDigits });
+}
+export function fmtPrice(n, currency) {
+  if (n == null || !Number.isFinite(Number(n))) return "—";
+  const v = Number(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 4 });
+  return currency === "USD" ? "$" + v : "¥" + v;
+}
+
+export function filterSuppliers(list, q = "") {
+  const n = q.trim().toLowerCase();
+  return list.filter(s => !n || [s.name_cn, s.name_en, s.uscc, s.market, s.stand, s.category, s.contact_name, s.wechat, s.phone]
+    .some(v => String(v || "").toLowerCase().includes(n)))
+    .sort((a, b) => (a.bank_status === "pending" ? -1 : 0) - (b.bank_status === "pending" ? -1 : 0) || supplierName(a).localeCompare(supplierName(b)));
 }

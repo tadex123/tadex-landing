@@ -69,3 +69,48 @@ test("quantity parse", () => {
   assert.ok(Number.isNaN(m.parseQty("abc")));
   assert.ok(Number.isNaN(m.parseQty("-3")));
 });
+
+test("calc: nabavna, +10 % skriveno, QC 5 % ispod 20k", () => {
+  const items = [{ id: "i1", product: "Šarke", quantity: 2000 }, { id: "i2", product: "Klizači", quantity: 500 }];
+  const suppliers = [{ id: "s1", name_en: "A", bank_status: "approved" }, { id: "s2", name_en: "B", bank_status: "approved" }];
+  const quotes = [
+    { id: "q1", item_id: "i1", supplier_id: "s1", price: 3.6, currency: "CNY" },
+    { id: "q2", item_id: "i1", supplier_id: "s2", price: 3.2, currency: "CNY" },          // cheapest, used when none chosen
+    { id: "q3", item_id: "i2", supplier_id: "s1", price: 1.5, currency: "USD", chosen: true },
+  ];
+  const c = m.calc({ items, quotes, suppliers, fx: 8 });
+  assert.equal(c.complete, true);
+  assert.equal(c.costUsd, 800 + 750);           // 2000 × 3.2/8 + 500 × 1.5
+  assert.equal(c.goodsUsd, 1705);               // +10 %
+  assert.equal(c.marginUsd, 155);
+  assert.equal(c.qcRate, 0.05);
+  assert.equal(c.qcUsd, 85.25);
+  assert.equal(c.oursUsd, 240.25);
+  assert.equal(c.customerUsd, 1790.25);
+  assert.equal(c.warnings.length, 0);
+});
+
+test("calc: QC 4 % od 20.000 $ robe, upozorenja", () => {
+  const items = [{ id: "i1", product: "LED", quantity: 1000 }, { id: "i2", product: "Maske", quantity: null }];
+  const suppliers = [{ id: "s1", name_en: "Shop", bank_status: "pending" }];
+  const quotes = [{ id: "q1", item_id: "i1", supplier_id: "s1", price: 20, currency: "USD", moq: 2000 }];
+  const c = m.calc({ items, quotes, suppliers, fx: null });
+  assert.equal(c.goodsUsd, 22000);
+  assert.equal(c.qcRate, 0.04);
+  assert.equal(c.qcUsd, 880);
+  assert.equal(c.complete, false);
+  assert.ok(c.warnings.some(w => /ispod MOQ/.test(w)));
+  assert.ok(c.warnings.some(w => /nije odobren/.test(w)));
+  assert.ok(c.warnings.some(w => /Maske: nema EXW/.test(w)));
+  assert.equal(m.qcRate(19999.99), 0.05);
+  assert.equal(m.qcRate(20000), 0.04);
+});
+
+test("CNY bez tečaja, USCC", () => {
+  assert.equal(m.toUsd(7.2, "CNY", null), null);
+  assert.equal(m.toUsd(7.2, "CNY", 7.2), 1);
+  assert.equal(m.validUscc("91330782MA2EAC0436"), true);
+  assert.equal(m.validUscc("91330782MA2EAC043"), false);
+  assert.equal(m.validUscc("91330782MA2EAC043O"), false);
+  assert.equal(m.validUscc(""), true);
+});

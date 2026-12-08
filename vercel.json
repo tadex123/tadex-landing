@@ -18,6 +18,10 @@
       "destination": "/auth/confirm/index.html"
     },
     {
+      "source": "/sbc/hub-china-read",
+      "destination": "https://cidbkyevvuqnxjzewevo.supabase.co/functions/v1/hub-china-read"
+    },
+    {
       "source": "/sb/:path*",
       "destination": "https://ichcxptnnzakwzlmixvk.supabase.co/:path*"
     },

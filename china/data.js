@@ -1,0 +1,113 @@
+// TADEX CHINA data layer.
+// Real: WhatsApp +1 data (tadex-clients) READ-ONLY through /sbc/hub-china-read (checks is_admin server-side);
+//       Tadija's own additions in tadex-hub tables cn_cases, cn_case_items, cn_log (RLS is_admin; supabase/tadex-china.sql).
+// Preview (?preview=admin on a local server without config): in-memory demo data. All names/numbers are invented.
+import { hubDb, previewMode, accessToken } from "/auth.js";
+
+const READ_FN = "/sbc/hub-china-read";
+
+function real() {
+  const db = () => hubDb();
+  const must = ({ data, error }) => { if (error) throw error; return data; };
+  async function wa(params) {
+    const token = await accessToken();
+    if (!token) throw Object.assign(new Error("Unauthorized"), { code: "401" });
+    const r = await fetch(`${READ_FN}?${new URLSearchParams(params)}`, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" });
+    if (r.status === 403 || r.status === 401) throw Object.assign(new Error("permission denied"), { code: "42501" });
+    if (!r.ok) throw new Error(`WhatsApp podaci: ${r.status}`);
+    return r.json();
+  }
+  return {
+    demo: false,
+    async listLeads() { return (await wa({ view: "leads" })).leads || []; },
+    async getCase(id) { return (await wa({ view: "case", id })).case; },
+    async listCases() { return must(await db().from("cn_cases").select("*").limit(5000)); },
+    async ensureCase(conversationId) {
+      const found = must(await db().from("cn_cases").select("*").eq("conversation_id", conversationId).maybeSingle());
+      if (found) return found;
+      return must(await db().from("cn_cases").insert({ conversation_id: conversationId }).select().single());
+    },
+    async updateCase(id, changes) { return must(await db().from("cn_cases").update(changes).eq("id", id).select().single()); },
+    async listItems(caseId) { return must(await db().from("cn_case_items").select("*").eq("case_id", caseId).order("sort").order("created_at")); },
+    async addItem(row) { return must(await db().from("cn_case_items").insert(row).select().single()); },
+    async deleteItem(id) { must(await db().from("cn_case_items").delete().eq("id", id).select("id")); },
+    async listLog(caseId) { return must(await db().from("cn_log").select("*").eq("case_id", caseId).order("at", { ascending: false }).limit(300)); },
+  };
+}
+
+// ---------- demo (invented, never real clients) ----------
+function demo() {
+  const H = 3600000, now = Date.now();
+  const iso = h => new Date(now - h * H).toISOString();
+  const conv = (n) => `demo-${n}`;
+  const leads = [
+    { conversation_id: conv(1), conv_status: "tadija", created_at: iso(140), last_inbound_at: iso(2), last_outbound_at: iso(1.5),
+      contact: { wa_id: "+385 99 000 0001", full_name: "Ivana Primjer", email: "ivana@example.com", country: "Hrvatska", city: "Split", source: "Instagram @tadijainchina", newsletter_consent: "yes" },
+      lead: { segment: "mala trgovina", budget_range: "1.000–3.000 EUR", urgency: "ovaj mjesec", shipping: "zbirni kontejner", country: "Hrvatska", product: "Šarke 3D sa usporivačem", quantity: "2.000 kom", language: "hr", score: 82,
+        summary: "Ima radnju s okovom u Splitu. Traži 3D šarke sa usporivačem, 2.000 kom, i klizače 500 mm. Želi EXW Yiwu + prijevoz do Splita. Prihvatio cijenu iz ponude, pita za uplatu.",
+        offer_status: "sent", offer_queued_at: iso(100), offer_sent_at: iso(90), offer_note: "Ponuda #DEMO-01, 3 artikla", agreed_price: "1.480 EUR", payment_ready_at: iso(3), updated_at: iso(3) } },
+    { conversation_id: conv(2), conv_status: "ai", created_at: iso(200), last_inbound_at: iso(20), last_outbound_at: iso(20),
+      contact: { wa_id: "+49 151 0000 0002", full_name: "Jonas Beispiel", email: "jonas@example.com", country: "Njemačka", city: "Köln", source: "tadexchina.com", newsletter_consent: "no" },
+      lead: { segment: "e-commerce", budget_range: "5.000+ EUR", urgency: "2 mjeseca", country: "Njemačka", product: "Svjetleći kamenčići 14 mm", quantity: "50 kg", language: "en", score: 74,
+        summary: "Online shop za dekor. Traži svjetleće kamenčiće (stroncij-aluminat), 50 kg, više boja. Dogovorena cijena, čeka predračun.",
+        offer_status: "sent", offer_sent_at: iso(150), agreed_price: "2.950 EUR", payment_ready_at: iso(26), updated_at: iso(26) } },
+    { conversation_id: conv(3), conv_status: "ai", created_at: iso(60), last_inbound_at: iso(5), last_outbound_at: iso(5),
+      contact: { wa_id: "+387 61 000 0003", full_name: "Emir Test", country: "BiH", source: "TikTok" },
+      lead: { product: "Autići od kockica (generički)", quantity: "500 kutija", country: "BiH", score: 55, summary: "Igračke za radnju. Ponuda poslana, razmišlja.", offer_status: "sent", offer_sent_at: iso(30) } },
+    { conversation_id: conv(4), conv_status: "ai", created_at: iso(9), last_inbound_at: iso(8), last_outbound_at: iso(8),
+      contact: { wa_id: "+43 660 000 0004", profile_name: "Lena", country: "Austrija", source: "Facebook" },
+      lead: { product: "Bežični kontroleri PC", quantity: "", score: 30, summary: "Tek se javila, AI pita za količinu i email." } },
+    { conversation_id: conv(5), conv_status: "closed", created_at: iso(400), last_inbound_at: iso(300), last_outbound_at: iso(290),
+      contact: { wa_id: "+382 68 000 0005", full_name: "Marko Uzorak", country: "Crna Gora" },
+      lead: { product: "LED high bay", quantity: "100 kom", lost_at: iso(280), lost_reason: "našao lokalno" } },
+  ];
+  const messages = {
+    [conv(1)]: [
+      ["in", "client", "Pozdrav, trebaju mi šarke 3D sa usporivačem, oko 2000 komada, i klizači 500 mm.", 140],
+      ["out", "ai", "Pozdrav Ivana! Možemo to nabaviti direktno s tržnice u Yiwuu. Za koji grad je dostava i na koji email da pošaljemo ponudu?", 139.9],
+      ["in", "client", "Split. ivana@example.com", 139],
+      ["out", "ai", "Hvala! Skupljamo 2–3 potvrđene EXW ponude prodavača i javljamo se s ponudom.", 138.9],
+      ["out", "ai", "Ponuda je poslana na email. Ukupno s prijevozom do Splita: 1.480 EUR.", 90],
+      ["in", "client", "Odgovara mi. Kako da uplatim?", 3],
+      ["out", "ai", "Super! Javljam kolegi da pripremi predračun za uplatu. Hvala na povjerenju.", 2.9],
+    ],
+    [conv(2)]: [["in", "client", "Hi, I need glow-in-the-dark pebbles, 50 kg, mixed colours.", 200], ["out", "ai", "Hi Jonas! Sure, we source those in Yiwu. Size and colours?", 199.9], ["in", "client", "Price is fine, please send the proforma.", 26]],
+  };
+  const state = { cases: [], items: [], log: [] };
+  const uid = () => crypto.randomUUID();
+  function log(entity, action, row, detail) {
+    state.log.push({ id: state.log.length + 1, at: new Date().toISOString(), actor_email: "admin@example.com", entity, entity_id: row.id,
+      case_id: entity === "cn_cases" ? row.id : row.case_id, action, detail });
+  }
+  // A paid sample so the "Plaćeno" filter has something
+  state.cases.push({ id: uid(), conversation_id: conv(2), status: null, note: "", created_at: iso(25), updated_at: iso(25) });
+  return {
+    demo: true,
+    async listLeads() { return structuredClone(leads); },
+    async getCase(id) {
+      const l = leads.find(x => x.conversation_id === id);
+      if (!l) return null;
+      return { ...structuredClone(l), messages: (messages[id] || []).map(([direction, author, body, h], i) => ({ id: i + 1, direction, author, body, created_at: iso(h), media: 0 })) };
+    },
+    async listCases() { return structuredClone(state.cases); },
+    async ensureCase(conversationId) {
+      let c = state.cases.find(x => x.conversation_id === conversationId);
+      if (!c) { c = { id: uid(), conversation_id: conversationId, status: null, note: "", created_at: new Date().toISOString(), updated_at: new Date().toISOString() }; state.cases.push(c); log("cn_cases", "insert", c, {}); }
+      return structuredClone(c);
+    },
+    async updateCase(id, changes) {
+      const c = state.cases.find(x => x.id === id);
+      const detail = {};
+      for (const [k, v] of Object.entries(changes)) if (c[k] !== v) detail[k] = { prije: c[k], poslije: v };
+      Object.assign(c, changes, { updated_at: new Date().toISOString() });
+      if (Object.keys(detail).length) log("cn_cases", "update", c, detail);
+      return structuredClone(c);
+    },
+    async listItems(caseId) { return structuredClone(state.items.filter(i => i.case_id === caseId)); },
+    async addItem(row) { const it = { id: uid(), unit: "kom", note: "", sort: 0, ...row, created_at: new Date().toISOString() }; state.items.push(it); log("cn_case_items", "insert", it, { product: it.product, quantity: it.quantity, unit: it.unit }); return structuredClone(it); },
+    async deleteItem(id) { const it = state.items.find(i => i.id === id); state.items = state.items.filter(i => i.id !== id); if (it) log("cn_case_items", "delete", it, { product: it.product }); },
+    async listLog(caseId) { return structuredClone(state.log.filter(e => e.case_id === caseId)).reverse(); },
+  };
+}
+
+export const store = previewMode ? demo() : real();

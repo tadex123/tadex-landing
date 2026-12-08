@@ -65,6 +65,8 @@ Do **not** blanket-GRANT all existing tables unless Tadija asks — this rule is
 
 `email_contacts` revokes `anon` and grants `authenticated` `SELECT`, `INSERT`, and `UPDATE` only (no `DELETE`). RLS: since `email-kontakti-tijelo-i-brend.sql`, an approved member sees only the baza of their hub side (`profiles.companies`); admins see both. A recorded send (date or subject) must store `from_address`. `sent_by` stays on the table for existing values and is not required. A database created from an older copy of `email-kontakti.sql` still has the stricter check (`from_address` and `sent_by`) until someone runs `email-kontakti-send-from-only.sql` in the SQL Editor. Do not apply that file from the app.
 
+`cn_cases`, `cn_case_items` (TADEX CHINA, `tadex-china.sql`, applied 8. 12. 2026): `anon` none; `authenticated` `SELECT, INSERT, UPDATE, DELETE`, RLS `is_admin()` only. `cn_log`: `authenticated` `SELECT` (admin only), written only by the `cn_log_change` trigger. WhatsApp data is not copied here: it is read from project tadex-clients through the Edge Function `hub-china-read` (deployed there, checks is_admin in this project). Check: `tadex-china-rls-test.sql`.
+
 `service_role` was never granted explicitly in our SQL (pre–30 Oct defaults covered it). New tables that a server must touch with the service key need an explicit `grant … to service_role`.
 
 ## Related

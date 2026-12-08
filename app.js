@@ -54,20 +54,27 @@ const APPS = [
 // Until supabase/companies.sql runs, the column is missing: admins see all, everyone else Tadex.
 // Everyone sees every side in the switch; a side you have no access to shows its tiles greyed with a lock.
 // The calculator/CRM/logistics servers check the company too, so a link alone never opens another side.
-const COMPANIES = [{ id: "tadex", label: "TADEX" }, { id: "strong", label: "STRONG" }, { id: "ruyi", label: "RUYI" }];
+// TADEX CHINA (adminOnly): Tadija's sales desk (WhatsApp +1 leads, case file, Yiwu suppliers). Only is_admin sees it:
+// non-admins don't even get the button, and the data itself is guarded server-side (RLS is_admin + hub-china-read).
+const COMPANIES = [{ id: "tadex", label: "TADEX" }, { id: "strong", label: "STRONG" }, { id: "ruyi", label: "RUYI" },
+  { id: "china", label: "TADEX CHINA", adminOnly: true }];
 const COMPANY_IDS = COMPANIES.map(c => c.id);
+const TEAM_COMPANY_IDS = COMPANIES.filter(c => !c.adminOnly).map(c => c.id);
 function companiesOf(p) {
   if (!p) return ["tadex"];
   if (p.is_admin) return [...COMPANY_IDS];
-  const c = Array.isArray(p.companies) ? p.companies.filter(x => COMPANY_IDS.includes(x)) : [];
+  const c = Array.isArray(p.companies) ? p.companies.filter(x => TEAM_COMPANY_IDS.includes(x)) : [];
   return c.length ? [...new Set(c)] : ["tadex"];
 }
+/** Sides shown in the switch and the picker: team sides for everyone, admin-only sides only for admins. */
+const visibleCompanies = p => COMPANIES.filter(c => !c.adminOnly || (p && p.is_admin));
 const COMPANY_KEY = "hub-company";
 function currentCompany() {
   const mine = companiesOf(session && session.profile);
   let saved = null;
   try { saved = localStorage.getItem(COMPANY_KEY); } catch {}
-  return COMPANY_IDS.includes(saved) ? saved : mine[0];
+  const ids = visibleCompanies(session && session.profile).map(c => c.id);
+  return ids.includes(saved) ? saved : mine[0];
 }
 function setCompany(id) {
   try { localStorage.setItem(COMPANY_KEY, id); } catch {}
@@ -110,6 +117,23 @@ const RUYI_APPS = [
   { id: "ruyi", title: "RUYI Artikli", note: "Artikli, faktura dobavljača i slike", href: "/ruyi/",
     icon: '<path d="M4 8l8-4 8 4v8l-8 4-8-4z"/><path d="M4 8l8 4 8-4M12 12v8"/>' },
 ];
+
+// TADEX CHINA: admin only. F1 = case file + upiti; the rest comes in later phases.
+const CHINA_APPS = [
+  { id: "cn-case", title: "Case file", note: "Klijenti spremni za uplatu: sve na jednom mjestu", href: "/china/",
+    icon: '<path d="M4 7a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><path d="M9 13h6"/>' },
+  { id: "cn-upiti", title: "Upiti", note: "Svi leadovi s WhatsAppa +1 i njihov status", href: "/china/?v=upiti",
+    icon: '<path d="M4 5h16v11H8l-4 4z"/><path d="M8 9h8M8 12h5"/>' },
+  { id: "cn-dobavljaci", title: "Dobavljači u Yiwuu", note: "Imenik, štand na tržnici, WeChat, računi",
+    icon: '<path d="M3 10l9-6 9 6v10H3z"/><path d="M9 20v-6h6v6"/>' },
+  { id: "cn-exw", title: "EXW ponude", note: "Ponude prodavača po artiklu, RMB",
+    icon: '<path d="M7 3h7l4 4v14H7z"/><path d="M14 3v4h4"/><path d="M10 12h5M10 16h5"/>' },
+  { id: "cn-uplate", title: "Uplate", note: "Kupci nama, mi dobavljačima, s potvrdom",
+    icon: '<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M3 10h18M7 15h3"/>' },
+  { id: "cn-email", title: "Emailovi", note: "tadija@ · team@ · sourcing@, samo čitanje",
+    icon: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>' },
+];
+const SIDE_APPS = { strong: () => STRONG_APPS, ruyi: () => RUYI_APPS, china: () => CHINA_APPS };
 
 const ADMIN_APPS = [{ id: "calculator", label: "Calculator" }, { id: "app2", label: "Povijest kalkulacija" }, { id: "crm", label: "CRM", noPerms: true },
   ...(QUOTES_ENABLED ? [{ id: "app3", label: "Ponude · Quotations", noPerms: true }] : [])];
@@ -309,7 +333,7 @@ function renderSwitch() {
   document.body.dataset.companyLocked = mine.includes(cur) ? "0" : "1";
   applyCompanyHero(cur);
   el.hidden = false;
-  el.innerHTML = COMPANIES.map(c => {
+  el.innerHTML = visibleCompanies(session.profile).map(c => {
     const locked = !mine.includes(c.id);
     return `<button type="button" role="tab" class="cs-btn cs-${c.id}${locked ? " locked" : ""}" data-company="${c.id}" aria-selected="${c.id === cur}"${locked ? ' title="Nemaš pristup — javi se adminu"' : ""}>${locked ? LOCK_SVG : ""}${c.label}</button>`;
   }).join("");
@@ -329,7 +353,7 @@ function lockedTiles(list, cls) {
 
 function renderSideApps(company) {
   const grid = $("#apps-grid");
-  const list = (company === "ruyi" ? RUYI_APPS : STRONG_APPS).filter(a => !a.hideTile);
+  const list = (SIDE_APPS[company] || SIDE_APPS.strong)().filter(a => !a.hideTile);
   // An app with an href is ready and opens; the others stay "U pripremi". No video guide on STRONG/RUYI (Tadija, 30.11.2026).
   grid.innerHTML = list.map(a => a.href ? `
     <a class="tile ${company}" href="${a.href}" title="${esc(a.note)}">
@@ -349,7 +373,7 @@ function renderSideApps(company) {
 function renderLockedSide(company) {
   const grid = $("#apps-grid");
   const label = (COMPANIES.find(c => c.id === company) || {}).label || company;
-  const list = (company === "ruyi" ? RUYI_APPS : company === "strong" ? STRONG_APPS
+  const list = (SIDE_APPS[company] ? SIDE_APPS[company]()
     : APPS.filter(a => !a.public && !a.adminDraft && a.id !== "vodic")).filter(a => !a.hideTile).map(a => ({ ...a, titleText: t("app." + a.id) !== "app." + a.id ? t("app." + a.id) : a.title }));
   grid.innerHTML = `<p class="locked-note">${LOCK_SVG} Nemaš pristup ${esc(label)} aplikacijama. Ako ti trebaju, javi se adminu.</p>` + lockedTiles(list, company);
 }
@@ -499,7 +523,7 @@ async function renderAdmin() {
             <td data-k="Hub role"><span class="role ${u.is_admin ? "admin" : "operator"}">${u.is_admin ? "Admin" : "Operator"}</span></td>
             <td data-k="Requested">${esc(fmtDate(u.created_at))}</td>
             <td data-k="Status"><span class="badge ${u.approved ? "ok" : "wait"}">${u.approved ? "Approved" : "Pending"}</span></td>
-            <td data-k="Firme"><div class="checks firms">${u.is_admin ? '<span class="muted small">Admin — sve</span>' : COMPANIES.map(c =>
+            <td data-k="Firme"><div class="checks firms">${u.is_admin ? '<span class="muted small">Admin — sve</span>' : COMPANIES.filter(c => !c.adminOnly).map(c =>
               `<label><input type="checkbox" data-firm="${c.id}" ${companiesOf(u).includes(c.id) ? "checked" : ""}> ${c.label}</label>`).join("")}</div></td>
             <td data-k="Apps"><div class="checks">${ADMIN_APPS.map(a => {
               const on = (u.apps || []).includes(a.id);
@@ -631,6 +655,7 @@ const PICK_INFO = {
   tadex: "Uvoz iz Kine · kalkulator, CRM, logistika",
   strong: "Mehanizacija · katalog, kupci, skladište",
   ruyi: "Dekor za dom · artikli i slike",
+  china: "Yiwu · upiti, case file, dobavljači",
 };
 function pickDone() { try { return sessionStorage.getItem(PICK_KEY) === "1"; } catch { return true; } }
 function markPicked() { try { sessionStorage.setItem(PICK_KEY, "1"); } catch {} }
@@ -657,7 +682,9 @@ function renderPick(then) {
   if (mine.length < 2) { markPicked(); return false; }
   afterPick = then || null;
   const grid = $("#pick-grid");
-  grid.innerHTML = COMPANIES.map(c => {
+  const sides = visibleCompanies(session.profile);
+  grid.classList.toggle("n4", sides.length === 4);
+  grid.innerHTML = sides.map(c => {
     const locked = !mine.includes(c.id);
     return `<button type="button" class="pick-card pick-${c.id}${locked ? " locked" : ""}" data-pick="${c.id}"${locked ? ' disabled aria-disabled="true"' : ""}>
       <span class="pick-name">${locked ? LOCK_SVG : ""}${c.label}</span>

@@ -1,0 +1,99 @@
+// TADEX Hub · TADEX CHINA: read-only access to the WhatsApp +1 data (project tadex-clients).
+// Deployed in tadex-clients (it reads its own DB with the built-in service role key, which never leaves the server).
+// Caller = TADEX Hub browser with a tadex-hub session token. We verify that token against tadex-hub and
+// require profiles.is_admin = true (only Tadija). Anything else gets 401/403. This function never writes.
+// The Hub reaches it through the same-origin proxy /sbc/functions/v1/hub-china-read (vercel.json), so it works from China.
+import { createClient } from "jsr:@supabase/supabase-js@2";
+
+const HUB_URL = "https://ichcxptnnzakwzlmixvk.supabase.co";
+const HUB_ANON = "sb_publishable_Jmg77iLX836M9HwOju8LdA_7_W7cTBo"; // public by design
+const ORIGINS = ["https://tadexhub.com", "https://www.tadexhub.com"];
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
+  auth: { persistSession: false },
+});
+
+function cors(req: Request) {
+  const o = req.headers.get("origin") || "";
+  return {
+    "Access-Control-Allow-Origin": ORIGINS.includes(o) ? o : ORIGINS[0],
+    "Access-Control-Allow-Headers": "authorization, content-type",
+    "Access-Control-Allow-Methods": "GET, OPTIONS",
+    "Vary": "Origin",
+  };
+}
+const json = (req: Request, status: number, body: unknown) =>
+  new Response(JSON.stringify(body), { status, headers: { ...cors(req), "Content-Type": "application/json", "Cache-Control": "no-store" } });
+
+async function hubAdmin(req: Request): Promise<{ id: string; email: string } | null> {
+  const auth = req.headers.get("authorization") || "";
+  if (!/^Bearer\s+\S+$/.test(auth)) return null;
+  const h = { apikey: HUB_ANON, Authorization: auth };
+  const u = await fetch(`${HUB_URL}/auth/v1/user`, { headers: h });
+  if (!u.ok) return null;
+  const user = await u.json();
+  if (!user?.id || !UUID.test(user.id)) return null;
+  const p = await fetch(`${HUB_URL}/rest/v1/profiles?select=is_admin,approved&id=eq.${user.id}`, { headers: h });
+  if (!p.ok) return null;
+  const [prof] = await p.json();
+  return prof?.is_admin === true && prof?.approved === true ? { id: user.id, email: user.email } : null;
+}
+
+const CONTACT = "id,wa_id,profile_name,full_name,email,country,city,source,newsletter_consent,created_at";
+const LEAD = "segment,budget_range,urgency,shipping,country,product,quantity,language,score,route,summary,handover,handover_reason,offer_status,offer_queued_at,offer_sent_at,offer_note,agreed_price,payment_ready_at,lost_reason,lost_at,updated_at";
+
+function shape(c: any) {
+  const lead = Array.isArray(c.wa_leads) ? c.wa_leads[0] : c.wa_leads;
+  return {
+    conversation_id: c.id,
+    conv_status: c.status,
+    created_at: c.created_at,
+    last_inbound_at: c.last_inbound_at,
+    last_outbound_at: c.last_outbound_at,
+    contact: c.wa_contacts || null,
+    lead: lead || null,
+  };
+}
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors(req) });
+  if (req.method !== "GET") return json(req, 405, { error: "method" });
+  let admin;
+  try { admin = await hubAdmin(req); } catch { admin = null; }
+  if (!admin) return json(req, 403, { error: "forbidden" });
+
+  const url = new URL(req.url);
+  const view = url.searchParams.get("view") || "leads";
+  try {
+    if (view === "leads") {
+      const { data, error } = await db.from("wa_conversations")
+        .select(`id,status,created_at,last_inbound_at,last_outbound_at,wa_contacts(${CONTACT}),wa_leads(${LEAD})`)
+        .order("last_inbound_at", { ascending: false, nullsFirst: false }).limit(1000);
+      if (error) throw error;
+      return json(req, 200, { leads: (data || []).map(shape) });
+    }
+    if (view === "case") {
+      const id = url.searchParams.get("id") || "";
+      if (!UUID.test(id)) return json(req, 400, { error: "id" });
+      const { data: c, error } = await db.from("wa_conversations")
+        .select(`id,status,created_at,last_inbound_at,last_outbound_at,wa_contacts(${CONTACT}),wa_leads(${LEAD})`)
+        .eq("id", id).maybeSingle();
+      if (error) throw error;
+      if (!c) return json(req, 404, { error: "not_found" });
+      const { data: msgs, error: e2 } = await db.from("wa_messages")
+        .select("id,direction,author,body,media,created_at").eq("conversation_id", id)
+        .order("created_at", { ascending: false }).limit(400);
+      if (e2) throw e2;
+      const messages = (msgs || []).reverse().map((m: any) => ({
+        id: m.id, direction: m.direction, author: m.author, body: m.body, created_at: m.created_at,
+        media: Array.isArray(m.media) ? m.media.length : 0,
+      }));
+      return json(req, 200, { case: { ...shape(c), messages } });
+    }
+    return json(req, 400, { error: "view" });
+  } catch (e) {
+    console.error("hub-china-read", e);
+    return json(req, 500, { error: "server" });
+  }
+});

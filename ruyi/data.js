@@ -13,53 +13,54 @@ function real() {
   return {
     demo: false,
     async listItems() {
-      return must(await db().from("ruyi_items").select("*").order("updated_at", { ascending: false }).limit(5000));
+      return must(await (await db()).from("ruyi_items").select("*").order("updated_at", { ascending: false }).limit(5000));
     },
     async listPhotos() {
-      return must(await db().from("ruyi_photos").select("*").order("sort").limit(20000));
+      return must(await (await db()).from("ruyi_photos").select("*").order("sort").limit(20000));
     },
     async listInvoices() {
-      return must(await db().from("ruyi_invoices").select("*").order("created_at", { ascending: false }).limit(500));
+      return must(await (await db()).from("ruyi_invoices").select("*").order("created_at", { ascending: false }).limit(500));
     },
     async saveItem(row, id) {
-      const q = id ? db().from("ruyi_items").update(row).eq("id", id) : db().from("ruyi_items").insert(row);
+      const d = await db();
+      const q = id ? d.from("ruyi_items").update(row).eq("id", id) : d.from("ruyi_items").insert(row);
       return must(await q.select().single());
     },
     async insertItems(rows) {
       if (!rows.length) return [];
-      return must(await db().from("ruyi_items").insert(rows).select());
+      return must(await (await db()).from("ruyi_items").insert(rows).select());
     },
     async setStatus(ids, status) {
       if (!ids.length) return;
-      must(await db().from("ruyi_items").update({ status }).in("id", ids).select("id"));
+      must(await (await db()).from("ruyi_items").update({ status }).in("id", ids).select("id"));
     },
     async deleteItem(id, photos) {
       const paths = photos.flatMap(p => [p.path, p.thumb_path]).filter(Boolean);
-      if (paths.length) must(await db().storage.from(BUCKET).remove(paths));
-      must(await db().from("ruyi_items").delete().eq("id", id).select("id"));
+      if (paths.length) must(await (await db()).storage.from(BUCKET).remove(paths));
+      must(await (await db()).from("ruyi_items").delete().eq("id", id).select("id"));
     },
     async addPhoto(itemId, kind, blob, thumb, sort) {
       const id = uuid(), path = `i/${itemId}/${id}.${extOf(blob.type)}`, thumb_path = `i/${itemId}/${id}-t.jpg`;
-      must(await db().storage.from(BUCKET).upload(path, blob, { contentType: blob.type || "image/jpeg", upsert: false }));
-      must(await db().storage.from(BUCKET).upload(thumb_path, thumb, { contentType: "image/jpeg", upsert: false }));
-      return must(await db().from("ruyi_photos").insert({ id, item_id: itemId, kind, path, thumb_path, sort }).select().single());
+      must(await (await db()).storage.from(BUCKET).upload(path, blob, { contentType: blob.type || "image/jpeg", upsert: false }));
+      must(await (await db()).storage.from(BUCKET).upload(thumb_path, thumb, { contentType: "image/jpeg", upsert: false }));
+      return must(await (await db()).from("ruyi_photos").insert({ id, item_id: itemId, kind, path, thumb_path, sort }).select().single());
     },
     async deletePhoto(photo) {
-      must(await db().storage.from(BUCKET).remove([photo.path, photo.thumb_path].filter(Boolean)));
-      must(await db().from("ruyi_photos").delete().eq("id", photo.id).select("id"));
+      must(await (await db()).storage.from(BUCKET).remove([photo.path, photo.thumb_path].filter(Boolean)));
+      must(await (await db()).from("ruyi_photos").delete().eq("id", photo.id).select("id"));
     },
     async signedUrls(paths) {
       const list = [...new Set(paths.filter(Boolean))];
       if (!list.length) return {};
       const out = {};
       for (let i = 0; i < list.length; i += 200) {
-        const data = must(await db().storage.from(BUCKET).createSignedUrls(list.slice(i, i + 200), 3600));
+        const data = must(await (await db()).storage.from(BUCKET).createSignedUrls(list.slice(i, i + 200), 3600));
         for (const d of data) if (d.signedUrl) out[d.path] = d.signedUrl;
       }
       return out;
     },
     async download(path) {
-      return must(await db().storage.from(BUCKET).download(path));
+      return must(await (await db()).storage.from(BUCKET).download(path));
     },
     async createInvoice(row, file) {
       const id = uuid();
@@ -67,9 +68,9 @@ function real() {
       if (file) {
         const ext = (file.name.split(".").pop() || "").toLowerCase();
         file_path = `f/${id}/${uuid()}.${ext}`; file_name = file.name.slice(0, 200);
-        must(await db().storage.from(BUCKET).upload(file_path, file, { contentType: file.type || "application/octet-stream" }));
+        must(await (await db()).storage.from(BUCKET).upload(file_path, file, { contentType: file.type || "application/octet-stream" }));
       }
-      return must(await db().from("ruyi_invoices").insert({ id, ...row, file_path, file_name }).select().single());
+      return must(await (await db()).from("ruyi_invoices").insert({ id, ...row, file_path, file_name }).select().single());
     },
   };
 }

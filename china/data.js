@@ -6,6 +6,17 @@ import { hubDb, previewMode, accessToken } from "/auth.js";
 
 const READ_FN = "/sbc/hub-china-read";
 
+// The WhatsApp AI writes "unknown" / "n/a" for fields it does not know yet; show them as empty.
+const BLANK = /^(unknown|n\/?a|none|null|-|—|nepoznato)$/i;
+export function cleanLead(row) {
+  if (!row || typeof row !== "object") return row;
+  for (const part of [row.lead, row.contact]) {
+    if (!part) continue;
+    for (const [k, v] of Object.entries(part)) if (typeof v === "string" && BLANK.test(v.trim())) part[k] = null;
+  }
+  return row;
+}
+
 function real() {
   const db = () => hubDb();
   const must = ({ data, error }) => { if (error) throw error; return data; };
@@ -19,8 +30,8 @@ function real() {
   }
   return {
     demo: false,
-    async listLeads() { return (await wa({ view: "leads" })).leads || []; },
-    async getCase(id) { return (await wa({ view: "case", id })).case; },
+    async listLeads() { return ((await wa({ view: "leads" })).leads || []).map(cleanLead); },
+    async getCase(id) { return cleanLead((await wa({ view: "case", id })).case); },
     async listCases() { return must(await (await db()).from("cn_cases").select("*").limit(5000)); },
     async ensureCase(conversationId) {
       const found = must(await (await db()).from("cn_cases").select("*").eq("conversation_id", conversationId).maybeSingle());

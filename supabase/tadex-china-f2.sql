@@ -142,3 +142,12 @@ create trigger cn_suppliers_log after insert or update or delete on public.cn_su
 drop trigger if exists cn_quotes_log on public.cn_quotes;
 create trigger cn_quotes_log after insert or update or delete on public.cn_quotes for each row execute function public.cn_log_change();
 create index if not exists cn_log_entity_idx on public.cn_log(entity, entity_id, at desc);
+
+-- 7) Agent za ponude (zakazani zadatak "agent-ponude", 08.12.) piše cn_cases / cn_case_items / cn_suppliers (bez banke) /
+--    cn_quotes / cn_log (actor_email 'agent-ponude') sa service role. Izvori ponuda prošireni; link i slika proizvoda.
+--    note u cn_quotes sadrži 'POTVRĐENO' ili 'OKVIRNO' (UI to prikazuje kao oznaku). Migracija tadex_china_f2_agent.
+alter table public.cn_quotes drop constraint if exists cn_quotes_source_check;
+alter table public.cn_quotes add constraint cn_quotes_source_check
+  check (source in ('market','yiwugo','1688','alibaba','wechat','email','sourcing','other'));
+alter table public.cn_quotes add column if not exists product_url text check (product_url is null or (length(product_url) <= 1000 and product_url ~* '^https?://'));
+alter table public.cn_quotes add column if not exists image_url text check (image_url is null or (length(image_url) <= 1000 and image_url ~* '^https?://'));

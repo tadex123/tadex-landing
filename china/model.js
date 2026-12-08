@@ -116,7 +116,7 @@ export function timeline(row, log = []) {
   if (l.offer_sent_at) ev.push({ at: l.offer_sent_at, who: "WhatsApp AI", text: "Ponuda poslana kupcu" });
   if (l.payment_ready_at) ev.push({ at: l.payment_ready_at, who: "WhatsApp AI", text: `SPREMAN ZA UPLATU${l.agreed_price ? ` · dogovoreno ${l.agreed_price}` : ""}` });
   if (l.lost_at) ev.push({ at: l.lost_at, who: "WhatsApp AI", text: `Izgubljen${l.lost_reason ? `: ${l.lost_reason}` : ""}` });
-  for (const e of log) ev.push({ at: e.at, who: e.actor_email || "Hub", text: describeLog(e) });
+  for (const e of log) ev.push({ at: e.at, who: actorLabel(e.actor_email), text: describeLog(e) });
   return ev.filter(e => e.at).sort((a, b) => String(b.at).localeCompare(String(a.at)));
 }
 const FIELD = { status: "status", note: "napomena", product: "artikl", quantity: "količina", unit: "jedinica", fx_usd_cny: "tečaj RMB/USD",
@@ -124,8 +124,10 @@ const FIELD = { status: "status", note: "napomena", product: "artikl", quantity:
 export function describeLog(e) {
   const what = e.entity === "cn_case_items" ? "Artikl" : e.entity === "cn_quotes" ? "EXW ponuda" : e.entity === "cn_suppliers" ? "Dobavljač" : "Case";
   const d = e.detail || {};
+  const free = d.text || d.message || d.summary || d.opis;
+  if (typeof free === "string" && free) return free;
   if (e.entity === "cn_quotes") {
-    if (e.action === "insert") return `EXW ponuda dodana: ${fmtPrice(d.price, d.currency)}/kom${d.chosen ? " (izabrana)" : ""}`;
+    if (e.action === "insert") return `EXW ponuda dodana: ${fmtPrice(d.price, d.currency)}/kom${confidence(d) === "potvrdeno" ? " · POTVRĐENO" : confidence(d) === "okvirno" ? " · OKVIRNO" : ""}${d.chosen ? " (izabrana)" : ""}`;
     if (e.action === "delete") return `EXW ponuda obrisana: ${fmtPrice(d.price, d.currency)}/kom`;
     if (d.chosen && Object.keys(d).length === 1) return d.chosen.poslije ? "EXW ponuda izabrana" : "EXW ponuda više nije izabrana";
   }
@@ -179,7 +181,8 @@ export function calc({ items = [], quotes = [], suppliers = [], fx = null } = {}
   const warnings = [];
   const lines = items.map(it => {
     const qs = quotes.filter(q => q.item_id === it.id);
-    const pick = qs.find(q => q.chosen) || [...qs].sort((a, b) => (toUsd(a.price, a.currency, fx) ?? Infinity) - (toUsd(b.price, b.currency, fx) ?? Infinity))[0] || null;
+    const cheapest = list => [...list].sort((a, b) => (toUsd(a.price, a.currency, fx) ?? Infinity) - (toUsd(b.price, b.currency, fx) ?? Infinity))[0] || null;
+    const pick = qs.find(q => q.chosen) || cheapest(qs.filter(q => confidence(q) === "potvrdeno")) || cheapest(qs);
     const qty = Number(it.quantity) > 0 ? Number(it.quantity) : null;
     const unitUsd = pick ? toUsd(pick.price, pick.currency, fx) : null;
     const s = pick ? sup.get(pick.supplier_id) : null;
@@ -190,6 +193,7 @@ export function calc({ items = [], quotes = [], suppliers = [], fx = null } = {}
     else if (unitUsd == null) warnings.push(`${it.product}: upiši tečaj RMB/USD`);
     if (qty == null) warnings.push(`${it.product}: nema količine`);
     if (pick && pick.moq && qty != null && qty < Number(pick.moq)) warnings.push(`${it.product}: količina ${qty} je ispod MOQ ${pick.moq}`);
+    if (pick && confidence(pick) === "okvirno") warnings.push(`${it.product}: cijena je OKVIRNA, nije potvrđena kod prodavača`);
     if (s && s.bank_status !== "approved") warnings.push(`${it.product}: račun dobavljača ${supplierName(s)} nije odobren`);
     return line;
   });
@@ -214,7 +218,17 @@ export const supplierName = s => (s ? [s.name_en, s.name_cn].filter(Boolean).joi
 export const BANK = { none: "Nema računa", pending: "Račun čeka odobrenje", approved: "Račun odobren" };
 /** 统一社会信用代码: 18 characters, no I, O, S, V, Z. Empty is allowed. */
 export const validUscc = v => !v || /^[0-9A-HJ-NP-RTUW-Y]{18}$/.test(v);
-export const SOURCES = [["market", "Tržnica (štand)"], ["yiwugo", "Yiwugo chat"], ["sourcing", "sourcing@ mail"], ["wechat", "WeChat"], ["other", "Drugo"]];
+export const SOURCES = [["market", "Tržnica (štand)"], ["yiwugo", "Yiwugo"], ["1688", "1688"], ["alibaba", "Alibaba"], ["wechat", "WeChat"],
+  ["email", "Email"], ["sourcing", "sourcing@ mail"], ["other", "Drugo"]];
+/** The quote agent (agent-ponude) writes POTVRĐENO or OKVIRNO in the note. */
+export function confidence(q) {
+  const n = String(q && q.note || "");
+  if (/POTVR[ĐD]ENO/i.test(n)) return "potvrdeno";
+  if (/OKVIRNO/i.test(n)) return "okvirno";
+  return "";
+}
+export const AGENT = "agent-ponude";
+export const actorLabel = a => (!a ? "Agent / sistem" : a === AGENT ? "Agent za ponude" : a);
 
 export function fmtUsd(n, maxDigits = 2) {
   if (n == null || !Number.isFinite(n)) return "—";

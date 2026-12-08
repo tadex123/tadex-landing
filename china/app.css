@@ -241,6 +241,12 @@ textarea{resize:vertical;min-height:84px;line-height:1.5}
 .warns svg{width:16px;height:16px;margin-top:2px}
 .sub-h{margin:22px 0 10px;font-size:.78rem;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-3)}
 
+.conf{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:999px;font-family:var(--sans);font-size:.68rem;font-weight:800;letter-spacing:.02em;vertical-align:1px}
+.conf.c-potvrdeno{background:var(--ok-l);color:var(--ok)}
+.conf.c-okvirno{background:var(--warn-l);color:var(--warn)}
+.q-img{width:40px;height:40px;object-fit:cover;border-radius:8px;border:1px solid var(--line);float:left;margin:0 8px 4px 0;background:#fff}
+.q-url{font-size:.8rem;white-space:nowrap}
+
 /* bank badge + supplier directory */
 .bank{display:inline-flex;align-items:center;gap:4px;font-size:.72rem;font-weight:800;padding:2px 8px;border-radius:999px;white-space:nowrap;background:#eef1f5;color:var(--ink-2);letter-spacing:0;text-transform:none;vertical-align:1px}
 .bank svg{width:13px;height:13px}

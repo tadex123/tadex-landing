@@ -118,7 +118,17 @@ function demo() {
       case_id: entity === "cn_cases" ? row.id : row.case_id, action, detail });
   }
   // A paid sample so the "Plaćeno" filter has something
-  state.cases.push({ id: uid(), conversation_id: conv(2), status: null, note: "", fx_usd_cny: null, created_at: iso(25), updated_at: iso(25) });
+  const c2 = { id: uid(), conversation_id: conv(2), status: null, note: "", fx_usd_cny: 7.1, created_at: iso(25), updated_at: iso(25) };
+  state.cases.push(c2);
+  // What the hourly quote agent (agent-ponude) writes: item + quotes marked POTVRĐENO / OKVIRNO, and its log lines.
+  const it2 = { id: uid(), case_id: c2.id, product: "Svjetleći kamenčići 14 mm", quantity: 50, unit: "kg", note: "", sort: 0, created_at: iso(24) };
+  state.items.push(it2);
+  state.quotes.push(
+    { id: uid(), case_id: c2.id, item_id: it2.id, supplier_id: "demo-sup-1", price: 68, currency: "CNY", moq: 10, pcs_per_carton: null, carton_dims: "", carton_kg: 25, lead_days: 7,
+      valid_until: null, fapiao: false, source: "yiwugo", note: "POTVRĐENO preko Yiwugo chata", chosen: false, product_url: "https://www.yiwugo.com/", image_url: null, created_at: iso(23) },
+    { id: uid(), case_id: c2.id, item_id: it2.id, supplier_id: "demo-sup-2", price: 55, currency: "CNY", moq: 20, pcs_per_carton: null, carton_dims: "", carton_kg: null, lead_days: null,
+      valid_until: null, fapiao: false, source: "1688", note: "OKVIRNO, cijena s 1688 liste", chosen: false, product_url: "https://www.1688.com/", image_url: null, created_at: iso(23) });
+  state.log.push({ id: 900, at: iso(23), actor_email: "agent-ponude", entity: "cn_quotes", entity_id: null, case_id: c2.id, action: "insert", detail: { price: 68, currency: "CNY", note: "POTVRĐENO" } });
   return {
     demo: true,
     async listLeads() { return structuredClone(leads); },

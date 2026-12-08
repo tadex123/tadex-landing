@@ -221,6 +221,15 @@ async function main() {
     must(/račun dobavljača E2E Hinges Co.*nije odobren/.test(await a.textContent(".warns")), "nema upozorenja");
   });
 
+  await check("Admin F2", "agent-ponude: potvrđeno / okvirno, potvrđena ima prednost", async () => {
+    await a.goto(`${B}/china/?id=demo-2&preview=admin`);
+    await a.waitForSelector(".quotes");
+    const q = await a.textContent(".quotes");
+    must(/Potvrđeno/.test(q) && /Okvirno/.test(q) && /proizvod ↗/.test(q) && /1688/.test(q), "oznake ili link nedostaju");
+    const calc = await a.textContent(".calc");
+    must(/najjeftinija potvrđena/.test(calc) && /Yiwu Primjer Hardware/.test(calc), `kalkulacija ne uzima potvrđenu: ${calc.slice(0, 120)}`);
+    must(/Agent za ponude/.test(await a.textContent(".log")), "dnevnik ne prikazuje agenta");
+  });
   await check("Admin", "upiti: lijevak, filter, pretraga", async () => {
     await a.goto(`${B}/china/?v=upiti&preview=admin`);
     await a.waitForSelector("#rows tr");

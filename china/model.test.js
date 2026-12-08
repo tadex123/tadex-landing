@@ -114,3 +114,22 @@ test("CNY bez tečaja, USCC", () => {
   assert.equal(m.validUscc("91330782MA2EAC043O"), false);
   assert.equal(m.validUscc(""), true);
 });
+
+test("agent-ponude: POTVRĐENO / OKVIRNO", () => {
+  assert.equal(m.confidence({ note: "Cijena POTVRĐENO na WeChatu" }), "potvrdeno");
+  assert.equal(m.confidence({ note: "okvirno, 1688 lista" }), "okvirno");
+  assert.equal(m.confidence({ note: "" }), "");
+  const items = [{ id: "i1", product: "Maske", quantity: 300 }];
+  const suppliers = [{ id: "s1", name_en: "A", bank_status: "none" }];
+  const quotes = [
+    { id: "q1", item_id: "i1", supplier_id: "s1", price: 1, currency: "USD", note: "OKVIRNO" },
+    { id: "q2", item_id: "i1", supplier_id: "s1", price: 1.2, currency: "USD", note: "POTVRĐENO" },
+  ];
+  const c = m.calc({ items, quotes, suppliers });
+  assert.equal(c.lines[0].quote.id, "q2"); // confirmed wins over cheaper estimate
+  assert.equal(c.costUsd, 360);
+  const c2 = m.calc({ items, quotes: [quotes[0]], suppliers });
+  assert.ok(c2.warnings.some(w => /OKVIRNA/.test(w)));
+  assert.equal(m.actorLabel("agent-ponude"), "Agent za ponude");
+  assert.equal(m.actorLabel(null), "Agent / sistem");
+});

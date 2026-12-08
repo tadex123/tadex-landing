@@ -29,6 +29,7 @@ async function suppliers(force = false) {
   return suppliersCache;
 }
 const bankBadge = s => `<span class="bank b-${esc(s.bank_status)}">${s.bank_status === "pending" ? icon("warn") : s.bank_status === "approved" ? icon("ok") : ""}${esc(model.BANK[s.bank_status] || "")}</span>`;
+const conf = q => { const c = model.confidence(q); return c ? ` <span class="conf c-${c}">${c === "potvrdeno" ? "Potvrđeno" : "Okvirno"}</span>` : ""; };
 const num = v => { const n = model.parseQty(v); return Number.isNaN(n) ? NaN : n; };
 
 function toast(text, bad) {
@@ -184,8 +185,8 @@ async function renderDossier(id, status) {
           ${qs.length ? `<div class="tscroll"><table class="quotes"><thead><tr><th>Izabrana</th><th>Prodavač</th><th>EXW/kom</th><th>MOQ</th><th>Kom/karton</th><th>Karton</th><th>Rok</th><th>Važi do</th><th>Fapiao</th><th>Izvor</th><th></th></tr></thead><tbody>
             ${qs.map(q => { const sp = supById.get(q.supplier_id); return `<tr class="${q.chosen ? "on" : ""}">
               <td data-k="Izabrana"><input type="radio" name="pick-${esc(it.id)}" data-pick="${esc(q.id)}" data-item="${esc(it.id)}" ${q.chosen ? "checked" : ""} aria-label="Izaberi ovu ponudu"></td>
-              <td data-k="Prodavač"><a ${linkAttrs("dobavljaci", q.supplier_id)}>${esc(sp ? sp.name_en || sp.name_cn : "—")}</a>${sp && sp.stand ? `<span class="muted"> · ${esc(sp.stand)}</span>` : ""}${sp && sp.bank_status !== "approved" ? `<br>${bankBadge(sp)}` : ""}</td>
-              <td data-k="EXW/kom" class="mono">${esc(model.fmtPrice(q.price, q.currency))}</td>
+              <td data-k="Prodavač">${q.image_url ? `<img class="q-img" src="${esc(q.image_url)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ""}<a ${linkAttrs("dobavljaci", q.supplier_id)}>${esc(sp ? sp.name_en || sp.name_cn : "—")}</a>${q.product_url ? ` <a class="q-url" href="${esc(q.product_url)}" target="_blank" rel="noopener noreferrer">proizvod ↗</a>` : ""}${sp && sp.stand ? `<span class="muted"> · ${esc(sp.stand)}</span>` : ""}${sp && sp.bank_status !== "approved" ? `<br>${bankBadge(sp)}` : ""}</td>
+              <td data-k="EXW/kom" class="mono">${esc(model.fmtPrice(q.price, q.currency))}${conf(q)}</td>
               <td data-k="MOQ">${q.moq != null ? esc(Number(q.moq).toLocaleString("hr-HR")) : "—"}</td>
               <td data-k="Kom/karton">${q.pcs_per_carton != null ? esc(q.pcs_per_carton) : "—"}</td>
               <td data-k="Karton">${esc([q.carton_dims, q.carton_kg != null ? `${q.carton_kg} kg` : ""].filter(Boolean).join(" · ") || "—")}</td>
@@ -208,7 +209,8 @@ async function renderDossier(id, status) {
               <label>Važi do<input name="valid_until" type="date"></label>
               <label>Izvor<select name="source">${model.SOURCES.map(([v, l]) => `<option value="${v}">${esc(l)}</option>`).join("")}</select></label>
               <label class="chk"><input type="checkbox" name="fapiao"> Fapiao</label>
-              <label class="w2">Napomena<input name="note" maxlength="1000"></label>
+              <label class="w2">Link na proizvod<input name="product_url" type="url" maxlength="1000" placeholder="https://"></label>
+              <label class="w2">Napomena<input name="note" maxlength="1000" placeholder="POTVRĐENO ili OKVIRNO, uslovi…"></label>
               <button class="btn" type="submit">Spremi ponudu</button>
             </form></details>` : ""}
         </article>`;
@@ -219,7 +221,7 @@ async function renderDossier(id, status) {
       <form class="fx" id="fx-form"><label for="fx">Tečaj</label><span>1 USD =</span><input id="fx" inputmode="decimal" value="${fx != null ? esc(String(fx).replace(".", ",")) : ""}" placeholder="7,10"><span>RMB</span><button class="btn ghost" type="submit">Spremi tečaj</button></form>
       ${k5.lines.length ? `<div class="tscroll"><table class="calc"><thead><tr><th>Artikl</th><th>Prodavač</th><th>Količina</th><th>EXW/kom</th><th>Nabavna</th><th>Kupcu/kom</th><th>Roba kupcu</th></tr></thead><tbody>
         ${k5.lines.map(l => `<tr><td data-k="Artikl">${esc(l.item.product)}</td>
-          <td data-k="Prodavač">${l.supplier ? esc(l.supplier.name_en || l.supplier.name_cn) : "—"}${l.quote && !l.chosen && l.quotes > 1 ? '<span class="muted"> · najjeftinija</span>' : ""}</td>
+          <td data-k="Prodavač">${l.supplier ? esc(l.supplier.name_en || l.supplier.name_cn) : "—"}${l.quote && !l.chosen && l.quotes > 1 ? `<span class="muted"> · ${model.confidence(l.quote) === "potvrdeno" ? "najjeftinija potvrđena" : "najjeftinija"}</span>` : ""}${l.quote ? conf(l.quote) : ""}</td>
           <td data-k="Količina">${l.qty != null ? esc(l.qty.toLocaleString("hr-HR")) : "—"}</td>
           <td data-k="EXW/kom" class="mono">${l.unitUsd != null ? esc(model.fmtUsd(l.unitUsd, 4)) : "—"}</td>
           <td data-k="Nabavna" class="mono">${esc(model.fmtUsd(l.costUsd))}</td>
@@ -303,7 +305,9 @@ async function renderDossier(id, status) {
   $$(".qform", box).forEach(f => f.addEventListener("submit", async e => {
     e.preventDefault();
     const g = n => f.elements[n].value.trim();
-    const row = { item_id: f.dataset.item, supplier_id: g("supplier_id"), currency: g("currency"), source: g("source"), carton_dims: g("carton_dims"),
+    const url = g("product_url");
+    if (url && !/^https?:\/\//i.test(url)) { toast("Link mora počinjati s https://", true); f.elements.product_url.focus(); return; }
+    const row = { item_id: f.dataset.item, supplier_id: g("supplier_id"), currency: g("currency"), source: g("source"), carton_dims: g("carton_dims"), product_url: url || null,
       note: g("note"), fapiao: f.elements.fapiao.checked, valid_until: g("valid_until") || null };
     for (const k of ["price", "moq", "pcs_per_carton", "carton_kg", "lead_days"]) {
       const v = g(k) ? num(g(k)) : null;
@@ -436,7 +440,7 @@ async function renderSupplierEditor(sup) {
       <div class="sup-actions"><button class="btn" type="submit">${sup ? "Spremi izmjene" : "Dodaj dobavljača"}</button></div>
     </form>
     ${sup ? `<section class="d-sec"><h3><span>·</span>Dnevnik dobavljača</h3>
-      <ol class="log">${log.map(e => `<li><time datetime="${esc(e.at)}">${esc(model.fmtBoth(e.at))}</time><span class="log-who">${esc(e.actor_email || "Hub")}</span><p>${esc(model.describeLog(e))}</p></li>`).join("") || "<li><p>Nema zapisa.</p></li>"}</ol></section>` : ""}`;
+      <ol class="log">${log.map(e => `<li><time datetime="${esc(e.at)}">${esc(model.fmtBoth(e.at))}</time><span class="log-who">${esc(model.actorLabel(e.actor_email))}</span><p>${esc(model.describeLog(e))}</p></li>`).join("") || "<li><p>Nema zapisa.</p></li>"}</ol></section>` : ""}`;
   if (!matchMedia("(min-width: 980px)").matches) window.scrollTo(0, 0);
 
   $("#sup-form").addEventListener("submit", async e => {

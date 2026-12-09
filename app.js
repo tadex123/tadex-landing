@@ -130,7 +130,7 @@ const CHINA_APPS = [
     icon: '<path d="M7 3h7l4 4v14H7z"/><path d="M14 3v4h4"/><path d="M10 12h5M10 16h5"/>' },
   { id: "cn-uplate", title: "Uplate", note: "Kupci nama, mi dobavljačima, s potvrdom",
     icon: '<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M3 10h18M7 15h3"/>' },
-  { id: "cn-email", title: "Emailovi", note: "tadija@ · team@ · sourcing@, samo čitanje",
+  { id: "cn-email", title: "Emailovi", note: "tadija@ · team@ · sourcing@, samo čitanje", href: "/china/?v=emailovi",
     icon: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>' },
 ];
 const SIDE_APPS = { strong: () => STRONG_APPS, ruyi: () => RUYI_APPS, china: () => CHINA_APPS };

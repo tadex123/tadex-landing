@@ -283,6 +283,54 @@ async function main() {
     return order;
   });
 
+  await check("Admin Emailovi", "tri sandučeta, filter, pretraga, veze na kupca i dobavljača", async () => {
+    await a.goto(`${B}/china/?v=emailovi&preview=admin`);
+    await a.waitForSelector(".mail-row");
+    must(await a.getAttribute('.tabs a[data-tab="emailovi"]', "aria-current") === "true", "tab nije označen");
+    const all = await a.locator(".mail-row").count();
+    must(all === 9, `svih mailova: ${all}`);
+    must(/Sve\s*9/.test(await a.textContent("#boxes")), "brojač Sve");
+    must(await a.locator(".day-h", { hasText: "Danas" }).count() === 1, "nema grupe Danas");
+    for (const [box, n] of [["sourcing", 3], ["tadija", 2], ["team", 4]]) {
+      await a.click(`#boxes a[data-box="${box}"]`);
+      await a.waitForURL(new RegExp(`m=${box}`));
+      await a.waitForFunction(k => document.querySelectorAll(".mail-row").length === k, n);
+      must(await a.locator(`.mail-row .m-box:not(.mb-${box})`).count() === 0, `drugi sandučić u ${box}`);
+    }
+    await a.click('#boxes a[data-box=""]');
+    await a.waitForFunction(() => document.querySelectorAll(".mail-row").length === 9);
+    await a.fill("#mq", "ningbo");
+    await a.waitForFunction(() => document.querySelectorAll(".mail-row").length === 2);
+    await a.fill("#mq", "nema-takvog");
+    await a.waitForSelector("#mail-list .q-empty");
+    await a.fill("#mq", "");
+    await a.waitForFunction(() => document.querySelectorAll(".mail-row").length === 9);
+    // links: supplier, client dossier, mail-only client; Gmail opens in a new tab
+    const sup = a.locator(".mail-row", { hasText: "Re: Inquiry" }).locator(".m-link", { hasText: "Yiwu Primjer Hardware" });
+    must(await sup.count() === 1, "nema veze na dobavljača");
+    must(await a.locator('.mail-row .m-link.gm[target="_blank"]').count() === 9, "Gmail linkovi");
+    await a.locator(".mail-row", { hasText: "Ponuda #DEMO-01" }).first().locator(".m-link", { hasText: "Dosje kupca" }).click();
+    await a.waitForURL(/id=demo-1/);
+    await a.waitForSelector(".d-head h2");
+    await a.goBack();
+    await a.waitForSelector(".mail-row");
+    await a.locator(".mail-row", { hasText: "Upit: staklene vaze" }).first().locator(".m-link", { hasText: "Upit" }).click();
+    await a.waitForURL(/id=mail%3Apetra/);
+    await a.goto(`${B}/china/?v=emailovi&preview=admin`);
+    await a.waitForSelector(".mail-row");
+    await a.locator(".mail-row", { hasText: "Re: Inquiry" }).locator(".m-link", { hasText: "Yiwu Primjer Hardware" }).click();
+    await a.waitForURL(/v=dobavljaci&id=demo-sup-1/);
+    return `${all} mailova`;
+  });
+
+  await check("Admin Emailovi", "samo čitanje: nema dugmeta za slanje ni brisanje", async () => {
+    await a.goto(`${B}/china/?v=emailovi&preview=admin`);
+    await a.waitForSelector(".mail-row");
+    const txt = await a.textContent("#mail-list");
+    must(!/Odgovori|Pošalji|Obriši|Arhiviraj/.test(txt), "ima akciju slanja/brisanja");
+    must(await a.locator("#mail-list form, #mail-list button:not(#older)").count() === 0, "ima formu ili dugme");
+  });
+
   // ---------- others: never see it ----------
   for (const [role, label] of [["direktor", "Direktor"], ["apps", "Operater"], ["noapps", "Kolega bez aplikacija"]]) {
     const p = await page(role, { company: "china" });
@@ -307,12 +355,15 @@ async function main() {
       await p.goto(`${B}/china/?id=mail:petra@example.org&preview=${role}`);
       await p.waitForSelector(".noaccess");
       must(!/Petra|vaze/.test(await p.textContent("main")), "vidi mail kupca");
+      await p.goto(`${B}/china/?v=emailovi&preview=${role}`);
+      await p.waitForSelector(".noaccess");
+      must(!/Demo Freight|Lumen|sourcing@|Ningbo/.test(await p.textContent("main")), "vidi Emailove");
     });
   }
 
   // ---------- mobile ----------
   const m = await page("admin", { mobile: true });
-  for (const url of ["/china/", "/china/?id=demo-1", "/china/?v=upiti", "/china/?v=dobavljaci", "/china/?v=dobavljaci&id=demo-sup-2", "/china/?id=mail:petra@example.org", "/"]) {
+  for (const url of ["/china/", "/china/?id=demo-1", "/china/?v=upiti", "/china/?v=dobavljaci", "/china/?v=dobavljaci&id=demo-sup-2", "/china/?id=mail:petra@example.org", "/china/?v=emailovi", "/china/?v=emailovi&m=sourcing", "/"]) {
     await check("Mobitel 375", `bez širenja: ${url}`, async () => {
       await m.goto(`${B}${url}${url.includes("?") ? "&" : "?"}preview=admin`);
       await m.waitForTimeout(500);

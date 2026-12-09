@@ -119,18 +119,73 @@ export function filterRows(rows, { status = "", q = "" } = {}) {
     .sort((a, b) => String(b.last_at || "").localeCompare(String(a.last_at || "")));
 }
 
-/** /china/ = case file, /china/?v=upiti = all leads, ?id=<conversation> opens one case. */
+// ---------- Emailovi: tadija@ · team@ · sourcing@ (read-only log, metadata + short summary) ----------
+export const MAILBOXES = [
+  { id: "tadija", label: "tadija@", hint: "Tadijina poslovna pošta" },
+  { id: "team", label: "team@", hint: "Kupci" },
+  { id: "sourcing", label: "sourcing@", hint: "Dobavljači i upiti tvornicama" },
+];
+const MAILBOX_IDS = MAILBOXES.map(b => b.id);
+export const mailboxLabel = id => (MAILBOXES.find(b => b.id === id) || { label: id || "" }).label;
+export const KIND = { kupac: "Kupac", dobavljac: "Dobavljač", partner: "Partner", ostalo: "Ostalo" };
+/** Day heading in CET (the list is grouped per day): "Danas", "Jučer" or "ponedjeljak, 08. 12.". */
+export function dayLabel(iso, now = Date.now()) {
+  const key = t => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Zagreb" }).format(new Date(t));
+  const k = key(iso);
+  if (k === key(now)) return "Danas";
+  if (k === key(now - 86400000)) return "Jučer";
+  const d = new Date(iso);
+  // Own names: not every browser ships Bosnian weekday names in Intl.
+  const wd = ["nedjelja", "ponedjeljak", "utorak", "srijeda", "četvrtak", "petak", "subota"][
+    ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(new Intl.DateTimeFormat("en-US", { timeZone: "Europe/Zagreb", weekday: "short" }).format(d))];
+  const dm = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Zagreb", day: "2-digit", month: "2-digit" }).formatToParts(d).reduce((o, x) => (o[x.type] = x.value, o), {});
+  return `${wd}, ${dm.day}. ${dm.month}.`;
+}
+/** Newest-first mails -> [{ day, items }] in the same order. */
+export function groupByDay(emails, now = Date.now()) {
+  const out = [];
+  for (const m of emails || []) {
+    const day = dayLabel(m.at, now);
+    if (!out.length || out[out.length - 1].day !== day) out.push({ day, items: [] });
+    out[out.length - 1].items.push(m);
+  }
+  return out;
+}
+/**
+ * Where a mail can be opened in the Hub: a client's WhatsApp dossier, a team@ client's mail dossier,
+ * or a supplier from "Dobavljači u Yiwuu" (matched by e-mail address).
+ */
+export function mailLinks(m, suppliers = []) {
+  const out = [];
+  if (m.conversation_id) out.push({ type: "case", id: m.conversation_id, label: "Dosje kupca" });
+  else if (m.kind === "kupac" && m.mailbox === "team" && MAIL_RE.test(m.counterpart_email || "")) out.push({ type: "case", id: mailId(m.counterpart_email), label: "Upit" });
+  const addr = String(m.counterpart_email || "").toLowerCase();
+  const sup = addr && suppliers.find(s => String(s.email || "").trim().toLowerCase() === addr);
+  if (sup) out.push({ type: "dobavljaci", id: sup.id, label: sup.name_en || sup.name_cn || "Dobavljač" });
+  return out;
+}
+/** Local search over a loaded page (the server searches too; this keeps typing instant). */
+export function filterMails(list, q = "") {
+  const n = q.trim().toLowerCase();
+  if (!n) return list;
+  return list.filter(m => [m.subject, m.summary, m.counterpart_email, m.counterpart_name].some(v => String(v || "").toLowerCase().includes(n)));
+}
+
+/** /china/ = case file, ?v=upiti = all leads, ?v=dobavljaci, ?v=emailovi[&m=box]; ?id=<conversation> opens one case. */
+const VIEWS = ["upiti", "dobavljaci", "emailovi"];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export function parseRoute(search) {
   const p = new URLSearchParams(search || "");
   const id = p.get("id") || "";
   const v = p.get("v");
-  const view = v === "upiti" || v === "dobavljaci" ? v : "case";
-  return { view, id: UUID.test(id) || /^demo-/.test(id) || isMailId(id) ? id : "", status: STATUS_IDS.includes(p.get("s")) ? p.get("s") : "" };
+  const view = VIEWS.includes(v) ? v : "case";
+  const box = MAILBOX_IDS.includes(p.get("m")) ? p.get("m") : "";
+  return { view, id: UUID.test(id) || /^demo-/.test(id) || isMailId(id) ? id : "", status: STATUS_IDS.includes(p.get("s")) ? p.get("s") : "", box };
 }
-export function hrefFor({ view = "case", id = "", status = "" } = {}) {
+export function hrefFor({ view = "case", id = "", status = "", box = "" } = {}) {
   const p = new URLSearchParams();
-  if (view === "upiti" || view === "dobavljaci") p.set("v", view);
+  if (VIEWS.includes(view)) p.set("v", view);
+  if (view === "emailovi" && MAILBOX_IDS.includes(box)) p.set("m", box);
   if (status) p.set("s", status);
   if (id) p.set("id", id);
   const s = p.toString();

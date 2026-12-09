@@ -38,8 +38,8 @@ test("join, count, filter", () => {
 
 test("routes", () => {
   const id = "11111111-2222-4333-8444-555555555555";
-  assert.deepEqual(m.parseRoute(""), { view: "case", id: "", status: "" });
-  assert.deepEqual(m.parseRoute(`?v=upiti&s=ponuda&id=${id}`), { view: "upiti", id, status: "ponuda" });
+  assert.deepEqual(m.parseRoute(""), { view: "case", id: "", status: "", box: "" });
+  assert.deepEqual(m.parseRoute(`?v=upiti&s=ponuda&id=${id}`), { view: "upiti", id, status: "ponuda", box: "" });
   assert.equal(m.parseRoute("?id=<script>").id, "");
   assert.equal(m.hrefFor({ view: "upiti", status: "novi" }), "/china/?v=upiti&s=novi");
   assert.equal(m.hrefFor({ id }), `/china/?id=${id}`);
@@ -177,4 +177,28 @@ test("team@ mail: route ids and merged timeline", () => {
     [{ id: 1, direction: "in", body: "hi", created_at: "2026-12-08T10:00:00Z" }],
     [{ id: "e1", direction: "out", subject: "Ponuda", at: "2026-12-08T09:00:00Z" }]);
   assert.deepEqual(t.map(x => x.channel), ["mail", "wa"]);
+});
+
+test("Emailovi: route, mailbox filter param, day groups, links", () => {
+  assert.deepEqual(m.parseRoute("?v=emailovi&m=sourcing"), { view: "emailovi", id: "", status: "", box: "sourcing" });
+  assert.equal(m.parseRoute("?v=emailovi&m=privatno").box, "");
+  assert.equal(m.hrefFor({ view: "emailovi", box: "tadija" }), "/china/?v=emailovi&m=tadija");
+  assert.equal(m.hrefFor({ view: "emailovi" }), "/china/?v=emailovi");
+  assert.equal(m.hrefFor({ view: "upiti", box: "team" }), "/china/?v=upiti");
+  const now = Date.parse("2026-12-09T12:00:00Z");
+  assert.equal(m.dayLabel("2026-12-09T08:00:00Z", now), "Danas");
+  assert.equal(m.dayLabel("2026-12-08T08:00:00Z", now), "Jučer");
+  assert.equal(m.dayLabel("2026-12-07T08:00:00Z", now), "ponedjeljak, 07. 12.");
+  // 23:30 UTC on the 8th is already the 9th in CET
+  assert.equal(m.dayLabel("2026-12-08T23:30:00Z", now), "Danas");
+  const g = m.groupByDay([{ at: "2026-12-09T10:00:00Z" }, { at: "2026-12-09T09:00:00Z" }, { at: "2026-12-07T09:00:00Z" }], now);
+  assert.deepEqual(g.map(x => [x.day, x.items.length]), [["Danas", 2], ["ponedjeljak, 07. 12.", 1]]);
+  const sups = [{ id: "s1", name_en: "Hinge Co", email: " Sales@Hinge.example " }];
+  assert.deepEqual(m.mailLinks({ conversation_id: "c1", kind: "kupac", mailbox: "team", counterpart_email: "a@b.com" }, sups), [{ type: "case", id: "c1", label: "Dosje kupca" }]);
+  assert.deepEqual(m.mailLinks({ kind: "kupac", mailbox: "team", counterpart_email: "a@b.com" }), [{ type: "case", id: "mail:a@b.com", label: "Upit" }]);
+  assert.deepEqual(m.mailLinks({ kind: "kupac", mailbox: "tadija", counterpart_email: "a@b.com" }), []);
+  assert.deepEqual(m.mailLinks({ kind: "dobavljac", mailbox: "sourcing", counterpart_email: "sales@hinge.example" }, sups), [{ type: "dobavljaci", id: "s1", label: "Hinge Co" }]);
+  const list = [{ subject: "Ponuda šarke", summary: "", counterpart_email: "x@y.z" }, { subject: "Kontejner", summary: "Ningbo", counterpart_email: "f@g.h" }];
+  assert.equal(m.filterMails(list, "ningbo").length, 1);
+  assert.equal(m.filterMails(list, " ").length, 2);
 });

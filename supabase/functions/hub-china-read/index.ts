@@ -1,4 +1,5 @@
-// TADEX Hub · TADEX CHINA: read-only access to the WhatsApp +1 data and the team@ mail log (project tadex-clients).
+// TADEX Hub · TADEX CHINA: read-only access to the WhatsApp +1 data and the mail log of tadija@, team@ and sourcing@
+// (project tadex-clients). Upiti/dossiers see only team@ mails with clients; the "Emailovi" tab (view=emails) sees all three.
 // Deployed in tadex-clients (it reads its own DB with the built-in service role key, which never leaves the server).
 // Caller = TADEX Hub browser with a tadex-hub session token. We verify that token against tadex-hub and
 // require profiles.is_admin = true (only Tadija). Anything else gets 401/403. This function never writes.
@@ -45,7 +46,12 @@ const LEAD = "segment,budget_range,urgency,shipping,country,product,quantity,lan
 
 // Strict on purpose: the address goes into a PostgREST or() filter, so no commas, parentheses or spaces.
 const EMAIL = /^[a-z0-9._%+'-]+@[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/;
-const MAIL_COLS = "id,gmail_id,thread_id,direction,counterpart_email,counterpart_name,subject,summary,at,contact_id";
+const MAIL_COLS = "id,gmail_id,thread_id,direction,counterpart_email,counterpart_name,subject,summary,at,contact_id,mailbox,kind";
+const BOXES = ["team", "tadija", "sourcing"];
+/** Upiti and client dossiers: only what team@ exchanged with clients (the original scope of that tab). */
+const clientMail = (q: any) => q.eq("mailbox", "team").eq("kind", "kupac");
+/** Search text for a PostgREST or(): letters, digits, space and a few address characters only. */
+const cleanQ = (v: string) => String(v || "").normalize("NFC").replace(/[^\p{L}\p{N} @._+-]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 80);
 // Opens the thread in Tadija's Workspace mailbox (team@ is a send-as alias there).
 const threadUrl = (t: string) => `https://mail.google.com/mail/u/?authuser=tadija@tadexchina.com#all/${encodeURIComponent(t)}`;
 const mailOut = (m: any) => ({
@@ -99,8 +105,8 @@ Deno.serve(async (req) => {
         .select(`id,status,created_at,last_inbound_at,last_outbound_at,wa_contacts(${CONTACT}),wa_leads(${LEAD})`)
         .order("last_inbound_at", { ascending: false, nullsFirst: false }).limit(1000);
       if (error) throw error;
-      const { data: mails, error: em } = await db.from("team_emails")
-        .select(MAIL_COLS).order("at", { ascending: false }).limit(5000);
+      const { data: mails, error: em } = await clientMail(db.from("team_emails").select(MAIL_COLS))
+        .order("at", { ascending: false }).limit(5000);
       if (em) throw em;
       return json(req, 200, { leads: (data || []).map(shape), mail: mailGroups(mails || []) });
     }
@@ -122,7 +128,7 @@ Deno.serve(async (req) => {
       }));
       const k = c.wa_contacts as any;
       const addr = String(k?.email || "").trim().toLowerCase();
-      let mq = db.from("team_emails").select(MAIL_COLS).order("at", { ascending: true }).limit(500);
+      let mq = clientMail(db.from("team_emails").select(MAIL_COLS)).order("at", { ascending: true }).limit(500);
       mq = k?.id && EMAIL.test(addr) ? mq.or(`contact_id.eq.${k.id},counterpart_email.eq.${addr}`)
         : k?.id ? mq.eq("contact_id", k.id) : mq.eq("counterpart_email", "-");
       const { data: mails, error: e3 } = await mq;
@@ -132,12 +138,48 @@ Deno.serve(async (req) => {
     if (view === "mail") {
       const addr = String(url.searchParams.get("email") || "").trim().toLowerCase();
       if (!EMAIL.test(addr) || addr.length > 254) return json(req, 400, { error: "email" });
-      const { data: mails, error } = await db.from("team_emails").select(MAIL_COLS)
+      const { data: mails, error } = await clientMail(db.from("team_emails").select(MAIL_COLS))
         .eq("counterpart_email", addr).order("at", { ascending: true }).limit(500);
       if (error) throw error;
       if (!mails || !mails.length) return json(req, 404, { error: "not_found" });
       const g = mailGroups([...mails].reverse())[0];
       return json(req, 200, { mail: { ...g, emails: mails.map(mailOut) } });
+    }
+    if (view === "emails") {
+      // "Emailovi": newest first, 60 per page (cursor = `before`), filter by mailbox, search subject/summary/address.
+      const box = url.searchParams.get("box") || "";
+      if (box && !BOXES.includes(box)) return json(req, 400, { error: "box" });
+      const before = url.searchParams.get("before") || "";
+      if (before && Number.isNaN(Date.parse(before))) return json(req, 400, { error: "before" });
+      const q = cleanQ(url.searchParams.get("q") || "");
+      const PAGE = 60;
+      let lq = db.from("team_emails").select(MAIL_COLS).order("at", { ascending: false }).limit(PAGE + 1);
+      if (box) lq = lq.eq("mailbox", box);
+      if (before) lq = lq.lt("at", new Date(before).toISOString());
+      if (q) lq = lq.or(["subject", "summary", "counterpart_email", "counterpart_name"].map(c => `${c}.ilike."*${q}*"`).join(","));
+      const { data: rows, error } = await lq;
+      if (error) throw error;
+      const page = (rows || []).slice(0, PAGE);
+      // Client mails that belong to a WhatsApp lead link to its dossier.
+      const ids = [...new Set(page.map((m: any) => m.contact_id).filter(Boolean))];
+      const conv = new Map<string, string>();
+      if (ids.length) {
+        const { data: cs, error: ec } = await db.from("wa_conversations").select("id,contact_id,created_at")
+          .in("contact_id", ids).order("created_at", { ascending: true });
+        if (ec) throw ec;
+        for (const c of cs || []) conv.set(c.contact_id, c.id);
+      }
+      const counts: Record<string, number> = {};
+      await Promise.all(BOXES.map(async b => {
+        const { count, error: e } = await db.from("team_emails").select("id", { count: "exact", head: true }).eq("mailbox", b);
+        if (e) throw e;
+        counts[b] = count || 0;
+      }));
+      return json(req, 200, {
+        emails: page.map((m: any) => ({ ...mailOut(m), mailbox: m.mailbox, kind: m.kind,
+          conversation_id: m.contact_id ? conv.get(m.contact_id) || null : null })),
+        counts, more: (rows || []).length > PAGE,
+      });
     }
     return json(req, 400, { error: "view" });
   } catch (e) {

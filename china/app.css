@@ -27,7 +27,8 @@ svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 .home:hover{color:#fff}
 .product{font-weight:800;letter-spacing:.12em;font-size:.95rem;text-decoration:none;color:#fff;white-space:nowrap}
 .product b{color:#ff4b57;font-weight:900}
-.tabs{display:flex;gap:4px}
+.tabs{display:flex;gap:4px;min-width:0;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.tabs::-webkit-scrollbar{display:none}
 .tabs[hidden]{display:none}
 .tabs a{white-space:nowrap;color:rgba(255,255,255,.72);text-decoration:none;font-weight:650;font-size:.9rem;padding:7px 14px;border-radius:999px;transition:background .2s,color .2s}
 .tabs a:hover{color:#fff;background:rgba(255,255,255,.08)}
@@ -344,7 +345,7 @@ textarea{resize:vertical;min-height:84px;line-height:1.5}
 }
 @media (max-width:440px){
   .product{display:none}
-  .tabs a{padding:6px 9px}
+  .tabs a{padding:6px 8px;font-size:.82rem}
 }
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 
@@ -388,3 +389,50 @@ textarea{resize:vertical;min-height:84px;line-height:1.5}
 .desk.solo .queue{display:none}
 .desk.solo .d-back{display:inline-flex}
 .chs{display:inline-flex;gap:4px}.chs .ch{margin:0}
+
+/* ---------- Emailovi (tadija@ · team@ · sourcing@) ---------- */
+.mail-tools{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:18px}
+.box-seg{flex:0 1 520px;min-width:0}
+.box-seg a{white-space:nowrap}
+.mail-tools .search{flex:1 1 260px}
+.day + .day{margin-top:22px}
+.day-h{margin:0 0 8px;font-size:.78rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-3)}
+.day-h::first-letter{text-transform:uppercase}
+.mails{list-style:none;margin:0;padding:0;background:var(--card);border:1px solid var(--line);border-radius:16px;overflow:hidden}
+.mail-row{display:grid;grid-template-columns:32px minmax(0,1fr) auto;gap:4px 14px;padding:14px 18px;align-items:start;transition:background .15s}
+.mail-row + .mail-row{border-top:1px solid var(--line)}
+.mail-row:hover{background:#fafbfd}
+.m-dir{display:grid;place-items:center;width:30px;height:30px;border-radius:9px;margin-top:1px}
+.m-dir svg,.m-link svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.is-in .m-dir{background:var(--warn-l);color:var(--warn)}
+.is-out .m-dir{background:#eef1f5;color:var(--ink-2)}
+.m-body{min-width:0}
+.m-body p{margin:0}
+.m-top{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.m-who{font-weight:750}
+.m-addr{font-family:var(--mono);font-size:.78rem;color:var(--ink-3);overflow-wrap:anywhere}
+.m-subj{margin-top:2px !important;font-weight:650;color:var(--ink);overflow-wrap:anywhere}
+.m-sum{margin-top:3px !important;color:var(--ink-2);font-size:.92rem;max-width:72ch;overflow-wrap:anywhere}
+.m-foot{display:flex;align-items:center;gap:6px 10px;flex-wrap:wrap;margin-top:8px !important;font-size:.78rem;color:var(--ink-3)}
+.m-box{padding:1px 8px;border-radius:999px;font-weight:750;font-size:.74rem;border:1px solid transparent}
+.mb-tadija{background:var(--red-l);color:var(--red-d)}
+.mb-team{background:var(--blue-l);color:var(--blue)}
+.mb-sourcing{background:var(--ok-l);color:var(--ok)}
+.m-kind{font-weight:650;color:var(--ink-2)}
+.m-links{display:flex;flex-direction:column;align-items:flex-end;gap:6px}
+.m-link{display:inline-flex;align-items:center;gap:5px;min-height:30px;padding:4px 11px;border-radius:9px;border:1px solid var(--line-2);background:#fff;color:var(--ink);font-weight:650;font-size:.82rem;text-decoration:none;white-space:nowrap;max-width:220px;overflow:hidden;text-overflow:ellipsis;transition:border-color .15s,color .15s}
+.m-link:hover{border-color:var(--red);color:var(--red)}
+.m-link.gm{color:var(--ink-2)}
+.more{margin:18px 0 0;text-align:center}
+@media (max-width:640px){
+  .mail-tools{flex-direction:column;align-items:stretch}
+  .mail-tools .search{flex:none;max-width:none}
+  .box-seg{flex:none;display:grid;grid-template-columns:1fr 1fr}
+  .box-seg a{padding:8px}
+  .mail-row{grid-template-columns:30px minmax(0,1fr);padding:14px}
+  .m-links{grid-column:2;flex-direction:row;flex-wrap:wrap;align-items:center;justify-content:flex-start;margin-top:4px}
+  .m-link{max-width:100%}
+}
+.box-seg a[aria-current="page"]{background:#fff;color:var(--ink);box-shadow:0 1px 3px rgba(12,22,58,.12)}
+.box-seg a[aria-current="page"] b{background:var(--red);color:#fff}
+.mail-tools,.box-seg,.mail-tools .search{min-width:0;max-width:100%}

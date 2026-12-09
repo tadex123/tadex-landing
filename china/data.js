@@ -1,5 +1,5 @@
 // TADEX CHINA data layer.
-// Real: WhatsApp +1 data and team@ mail log (tadex-clients) READ-ONLY through /sbc/hub-china-read (checks is_admin server-side);
+// Real: WhatsApp +1 data and the tadija@ / team@ / sourcing@ mail log (tadex-clients) READ-ONLY through /sbc/hub-china-read (checks is_admin server-side);
 //       Tadija's own additions in tadex-hub tables cn_cases, cn_case_items, cn_log (RLS is_admin; supabase/tadex-china.sql).
 // Preview (?preview=admin on a local server without config): in-memory demo data. All names/numbers are invented.
 import { hubDb, previewMode, accessToken } from "/auth.js";
@@ -37,6 +37,13 @@ function real() {
     async getMail(email) {
       try { return (await wa({ view: "mail", email })).mail; }
       catch (e) { if (/: 404$/.test(e.message)) return null; throw e; }
+    },
+    // "Emailovi": one page (60) of the mail log, newest first; box = tadija|team|sourcing, before = cursor.
+    async listEmails({ box = "", q = "", before = "" } = {}) {
+      const p = { view: "emails" };
+      if (box) p.box = box; if (q) p.q = q; if (before) p.before = before;
+      const r = await wa(p);
+      return { emails: r.emails || [], counts: r.counts || {}, more: !!r.more };
     },
     async listCases() { return must(await (await db()).from("cn_cases").select("*").limit(5000)); },
     async ensureCase(conversationId) {
@@ -118,6 +125,21 @@ function demo() {
     { id: "m4", direction: "out", counterpart_email: "petra@example.org", counterpart_name: "Petra Uzorak", subject: "Re: Upit: staklene vaze za cvjećaru",
       summary: "Zahvalili na upitu, tražimo fotografije i dimenzije vaza; ponuda za 2–3 dana.", at: iso(28), thread_url: "https://mail.google.com/" },
   ];
+  // Other mailboxes for "Emailovi" (invented): sourcing@ with suppliers, tadija@ with a partner.
+  const box = (m, mailbox, kind, extra = {}) => ({ mailbox, kind, conversation_id: null, ...m, ...extra });
+  const allMails = () => [
+    ...mails.map(m => box(m, "team", "kupac", m.counterpart_email === "ivana@example.com" ? { conversation_id: conv(1) } : {})),
+    box({ id: "s1", direction: "out", counterpart_email: "sales@yiwu-primjer.example", counterpart_name: "Yiwu Primjer Hardware", subject: "Inquiry: 3D soft-close hinges, 2,000 pcs",
+      summary: "Pitali EXW cijenu za 2.000 kom 3D šarki sa usporivačem i klizače 500 mm, rok i MOQ.", at: iso(120), thread_url: "https://mail.google.com/" }, "sourcing", "dobavljac"),
+    box({ id: "s2", direction: "in", counterpart_email: "sales@yiwu-primjer.example", counterpart_name: "Yiwu Primjer Hardware", subject: "Re: Inquiry: 3D soft-close hinges, 2,000 pcs",
+      summary: "Prodavač javlja EXW 4,2 RMB/kom za šarke, MOQ 500, isporuka 7 dana; klizače nudi u drugoj poruci.", at: iso(26), thread_url: "https://mail.google.com/" }, "sourcing", "dobavljac"),
+    box({ id: "s3", direction: "in", counterpart_email: "export@lumen-demo.example", counterpart_name: "Lumen Demo Factory", subject: "Quotation glow pebbles 14 mm",
+      summary: "Tvornica šalje ponudu za svjetleće kamenčiće 14 mm, 68 RMB/kg, MOQ 10 kg; u prilogu PDF ponuda.", at: iso(4), thread_url: "https://mail.google.com/" }, "sourcing", "dobavljac"),
+    box({ id: "t1", direction: "in", counterpart_email: "ops@demo-freight.example", counterpart_name: "Demo Freight d.o.o.", subject: "Zbirni kontejner Ningbo–Rijeka, siječanj",
+      summary: "Špediter nudi mjesto u zbirnom kontejneru Ningbo–Rijeka za siječanj i pita za volumen robe.", at: iso(1.2), thread_url: "https://mail.google.com/" }, "tadija", "partner"),
+    box({ id: "t2", direction: "out", counterpart_email: "ops@demo-freight.example", counterpart_name: "Demo Freight d.o.o.", subject: "Re: Zbirni kontejner Ningbo–Rijeka, siječanj",
+      summary: "Javili smo okvirno 6 m³ i zamolili konačnu cijenu do Splita.", at: iso(0.6), thread_url: "https://mail.google.com/" }, "tadija", "partner"),
+  ].sort((a, b) => b.at.localeCompare(a.at));
   const groups = () => {
     const by = new Map();
     for (const m of [...mails].sort((a, b) => b.at.localeCompare(a.at))) {
@@ -129,7 +151,7 @@ function demo() {
   };
   const state = { cases: [], items: [], log: [], quotes: [], suppliers: [
     { id: "demo-sup-1", name_cn: "义乌市示例五金商行", name_en: "Yiwu Primjer Hardware", uscc: "91330782MA2DEM001X", market: "Yiwu International Trade City, District 2", stand: "2-1-10001",
-      category: "Okovi, šarke, klizači", contact_name: "Ms. Demo", phone: "+86 138 0000 0001", wechat: "demo_hardware", email: "", note: "Izmišljen dobavljač za demo.",
+      category: "Okovi, šarke, klizači", contact_name: "Ms. Demo", phone: "+86 138 0000 0001", wechat: "demo_hardware", email: "sales@yiwu-primjer.example", note: "Izmišljen dobavljač za demo.",
       bank_holder: "Yiwu Primjer Hardware", bank_name: "Demo Bank Yiwu", bank_account: "6222 0000 0000 1111", bank_swift: "DEMOCNBJ", bank_status: "approved", bank_prev: null,
       bank_approved_at: iso(300), bank_approved_by: "admin@example.com", created_at: iso(400) },
     { id: "demo-sup-2", name_cn: "义乌市样品塑料厂", name_en: "Yiwu Uzorak Plastics", uscc: null, market: "Yiwu International Trade City, District 2", stand: "2-3-20002",
@@ -170,6 +192,14 @@ function demo() {
       const list = mails.filter(m => m.counterpart_email === email).sort((a, b) => a.at.localeCompare(b.at));
       if (!list.length) return null;
       return { ...groups().find(g => g.email === email), emails: structuredClone(list) };
+    },
+    async listEmails({ box: b = "", q = "", before = "" } = {}) {
+      const all = allMails();
+      const n = q.trim().toLowerCase();
+      const list = all.filter(m => (!b || m.mailbox === b) && (!before || m.at < before) &&
+        (!n || [m.subject, m.summary, m.counterpart_email, m.counterpart_name].some(v => String(v || "").toLowerCase().includes(n))));
+      const counts = Object.fromEntries(["team", "tadija", "sourcing"].map(k => [k, all.filter(m => m.mailbox === k).length]));
+      return { emails: structuredClone(list.slice(0, 60)), counts, more: list.length > 60 };
     },
     async listCases() { return structuredClone(state.cases); },
     async ensureCase(conversationId) {

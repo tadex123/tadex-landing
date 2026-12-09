@@ -77,3 +77,5 @@ Do **not** blanket-GRANT all existing tables unless Tadija asks — this rule is
 - Changelog: [Tables not exposed to Data API automatically](https://supabase.com/changelog/45329-breaking-change-tables-not-exposed-to-data-and-graphql-api-automatically)
 
 `team_emails` (project **tadex-clients**, `tadex-china-team-emails.sql`, applied 9. 12. 2026): team@tadexchina.com mail log per client, metadata + 1–2 sentence summary only (no attachments, no body). RLS on, no policies, `anon`/`authenticated` revoked: only the service role (Edge Function `hub-china-read`, admin-checked) reads it; the read-only Gmail sync (`tools/team-mail-sync/PROMPT.md`) inserts.
+
+`team_emails` + `mailbox`, `kind` (project **tadex-clients**, `tadex-china-hub-emails.sql`, applied 9. 12. 2026): one read-only mail log for tadija@, team@ and sourcing@ (Hub tab "Emailovi"). Defaults `team` / `kupac` keep the v1 sync and the Upiti tab unchanged (Upiti reads only team + kupac). Check `team_emails_no_numbers` rejects 8+ digit runs in subject/summary (account/card numbers, codes).

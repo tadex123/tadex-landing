@@ -18,6 +18,9 @@ const ICON = {
   warn: '<path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17v.5"/>',
   ok: '<path d="M5 12l4 4 10-10"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
+  in: '<path d="M12 4v11M7 10l5 5 5-5"/><path d="M5 20h14"/>',
+  out: '<path d="M12 16V5M7 10l5-5 5 5"/><path d="M5 20h14"/>',
+  ext: '<path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v5H5V6h5"/>',
 };
 const icon = k => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg>`;
 
@@ -433,6 +436,94 @@ async function renderUpiti(route) {
   $("#q").addEventListener("input", e => { listState.q = e.target.value; draw(); });
 }
 
+// ---------- Emailovi (tadija@ · team@ · sourcing@, read-only) ----------
+const mailState = { q: "", box: null, list: [], counts: {}, more: false, seq: 0 };
+async function renderEmails(route) {
+  const fresh = mailState.box !== route.box;
+  mailState.box = route.box;
+  const total = ["tadija", "team", "sourcing"].reduce((n, k) => n + (mailState.counts[k] || 0), 0);
+  app.innerHTML = `
+    <div class="head">
+      <div><h1>Emailovi</h1><p class="sub">tadija@, team@ i sourcing@ na jednom mjestu: naslov, kratak sažetak i veza na kupca ili dobavljača. Cijeli mail i prilozi ostaju u Gmailu; odavde se ništa ne šalje.</p></div>
+    </div>
+    <div class="mail-tools">
+      <nav class="seg box-seg" aria-label="Sandučić" id="boxes"></nav>
+      <label class="search">${icon("search")}<input id="mq" type="search" placeholder="Naslov, sažetak, ime, email" value="${esc(mailState.q)}" aria-label="Pretraga mailova"></label>
+    </div>
+    <div id="mail-list" aria-live="polite"><p class="loading">Učitavam mailove…</p></div>`;
+  const drawBoxes = () => {
+    const all = ["tadija", "team", "sourcing"].reduce((n, k) => n + (mailState.counts[k] || 0), 0);
+    $("#boxes").innerHTML = [["", "Sve", all], ...model.MAILBOXES.map(b => [b.id, b.label, mailState.counts[b.id] || 0])].map(([id, label, n]) =>
+      `<a ${boxLink(id)} aria-current="${route.box === id ? "page" : "false"}" title="${esc(id ? (model.MAILBOXES.find(b => b.id === id) || {}).hint : "Sva tri sandučeta")}">${esc(label)} <b>${n}</b></a>`).join("");
+  };
+  const drawList = () => {
+    const list = model.filterMails(mailState.list, mailState.q);
+    const box = $("#mail-list");
+    if (!list.length) {
+      box.innerHTML = `<p class="q-empty">${mailState.q ? "Nijedan mail ne odgovara pretrazi." : route.box
+        ? `U ${esc(model.mailboxLabel(route.box))} još nema mailova.` : "Još nema mailova. Sinhronizacija upisuje nove svakih 30 minuta."}</p>`;
+      return;
+    }
+    box.innerHTML = model.groupByDay(list).map(g => `
+      <section class="day"><h2 class="day-h">${esc(g.day)}</h2>
+        <ol class="mails">${g.items.map(mailRow).join("")}</ol></section>`).join("") +
+      (mailState.more && !mailState.q ? `<p class="more"><button type="button" class="btn ghost" id="older">Starije</button></p>` : "");
+    $("#older")?.addEventListener("click", async e => {
+      e.currentTarget.disabled = true;
+      try { await fetchPage(true); drawList(); }
+      catch (error) { toast(dbMessage(error), true); e.currentTarget.disabled = false; }
+    });
+  };
+  const fetchPage = async (older = false) => {
+    const seq = ++mailState.seq;
+    const before = older && mailState.list.length ? mailState.list[mailState.list.length - 1].at : "";
+    const r = await store.listEmails({ box: route.box, q: mailState.q.trim(), before });
+    if (seq !== mailState.seq) return false;
+    mailState.list = older ? [...mailState.list, ...r.emails] : r.emails;
+    mailState.counts = r.counts; mailState.more = r.more;
+    return true;
+  };
+  if (total || !fresh) drawBoxes();
+  if (!fresh && mailState.list.length) drawList();
+  // Suppliers are only needed to link a mail to "Dobavljači"; the list still shows if they fail to load.
+  try { const [ok] = await Promise.all([fetchPage(), suppliersCache ? null : suppliers().catch(() => [])]); if (ok) { drawBoxes(); drawList(); } }
+  catch (error) { $("#mail-list").innerHTML = `<p class="msg bad">${esc(dbMessage(error))}</p>`; }
+  let timer;
+  $("#mq").addEventListener("input", e => {
+    mailState.q = e.target.value; drawList();
+    clearTimeout(timer);
+    timer = setTimeout(async () => { try { if (await fetchPage()) { drawBoxes(); drawList(); } } catch (error) { toast(dbMessage(error), true); } }, 350);
+  });
+}
+const boxLink = id => `href="${esc(withPreview(model.hrefFor({ view: "emailovi", box: id })))}" data-box="${esc(id)}"`;
+document.addEventListener("click", e => {
+  const a = e.target.closest("a[data-box]");
+  if (!a || e.metaKey || e.ctrlKey || e.shiftKey) return;
+  e.preventDefault();
+  history.pushState(null, "", a.getAttribute("href")); render();
+});
+function mailRow(m) {
+  const who = m.counterpart_name || m.counterpart_email;
+  const links = model.mailLinks(m, suppliersCache || []);
+  return `<li class="mail-row ${m.direction === "in" ? "is-in" : "is-out"}">
+    <span class="m-dir" title="${m.direction === "in" ? "Primljen" : "Poslan"}">${icon(m.direction === "in" ? "in" : "out")}<span class="sr">${m.direction === "in" ? "Primljen" : "Poslan"}</span></span>
+    <div class="m-body">
+      <p class="m-top"><strong class="m-who">${esc(who)}</strong>${m.counterpart_name ? `<span class="m-addr">${esc(m.counterpart_email)}</span>` : ""}</p>
+      <p class="m-subj">${esc(m.subject || "(bez naslova)")}</p>
+      ${m.summary ? `<p class="m-sum">${esc(m.summary)}</p>` : ""}
+      <p class="m-foot">
+        <span class="m-box mb-${esc(m.mailbox)}">${esc(model.mailboxLabel(m.mailbox))}</span>
+        <span class="m-kind">${esc(model.KIND[m.kind] || "")}</span>
+        <time datetime="${esc(m.at)}">${esc(model.fmtBoth(m.at, { withDate: false }))}</time>
+      </p>
+    </div>
+    <div class="m-links">
+      ${links.map(l => `<a class="m-link" ${linkAttrs(l.type, l.id)}>${esc(l.label)}</a>`).join("")}
+      ${m.thread_url ? `<a class="m-link gm" href="${esc(m.thread_url)}" target="_blank" rel="noopener">Gmail ${icon("ext")}</a>` : ""}
+    </div>
+  </li>`;
+}
+
 // ---------- Dobavljači (Yiwu) ----------
 const supState = { q: "" };
 const SUP_FIELDS = [
@@ -534,11 +625,14 @@ function renderNoAccess() {
 
 async function render() {
   const route = model.parseRoute(location.search);
-  document.title = `${{ upiti: "Upiti", dobavljaci: "Dobavljači" }[route.view] || "Case file"} · TADEX CHINA · TADEX Hub`;
+  document.title = `${{ upiti: "Upiti", dobavljaci: "Dobavljači", emailovi: "Emailovi" }[route.view] || "Case file"} · TADEX CHINA · TADEX Hub`;
   $$(".tabs a").forEach(a => a.setAttribute("aria-current", String(a.dataset.tab === route.view)));
+  // Four tabs can be wider than a phone: keep the current one in view.
+  const cur = $('.tabs a[aria-current="true"]'); if (cur) { const t = cur.parentElement; t.scrollLeft = cur.offsetLeft + cur.offsetWidth > t.offsetLeft + t.clientWidth ? t.scrollWidth : 0; }
   try {
     if (route.view === "upiti") return await renderUpiti(route);
     if (route.view === "dobavljaci") return await renderSuppliers(route);
+    if (route.view === "emailovi") return await renderEmails(route);
     return await renderCaseFile(route);
   } catch (error) {
     app.innerHTML = `<p class="msg bad">${esc(dbMessage(error))}</p>`;

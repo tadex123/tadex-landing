@@ -133,3 +133,48 @@ test("agent-ponude: POTVRĐENO / OKVIRNO", () => {
   assert.equal(m.actorLabel("agent-ponude"), "Agent za ponude");
   assert.equal(m.actorLabel(null), "Agent / sistem");
 });
+
+test("team@ mail: joins a WhatsApp lead by e-mail or contact id, else its own email row", () => {
+  const leads = [
+    { conversation_id: "c1", last_inbound_at: "2026-12-08T10:00:00Z", last_outbound_at: "2026-12-08T11:00:00Z", contact: { id: "k1", email: "Ana@Example.com", full_name: "Ana" }, lead: {} },
+    { conversation_id: "c2", last_inbound_at: "2026-12-08T09:00:00Z", contact: { id: "k2", full_name: "Bo" }, lead: {} },
+  ];
+  const rows = m.joinRows(leads, []);
+  const groups = [
+    { email: "ana@example.com", name: "Ana", count: 2, contact_id: null, last_at: "2026-12-08T12:00:00Z", last_direction: "in", last_subject: "Re: ponuda", first_at: "2026-12-07T08:00:00Z" },
+    { email: "bo@firm.hr", name: null, count: 1, contact_id: "k2", last_at: "2026-12-08T08:00:00Z", last_direction: "out", last_subject: "Ponuda", first_at: "2026-12-08T08:00:00Z" },
+    { email: "new@shop.de", name: "New Shop", count: 1, contact_id: null, last_at: "2026-12-08T07:00:00Z", last_direction: "in", last_subject: "Upit vaze", first_at: "2026-12-08T07:00:00Z" },
+  ];
+  const out = m.mergeMail(rows, groups);
+  assert.equal(out.length, 3);
+  const ana = out.find(r => r.conversation_id === "c1");
+  assert.deepEqual(ana.channels, ["wa", "mail"]);
+  assert.equal(ana.last_at, "2026-12-08T12:00:00Z");
+  assert.deepEqual(ana.last, { at: "2026-12-08T12:00:00Z", by: "kupac", channel: "mail" });
+  const bo = out.find(r => r.conversation_id === "c2");
+  assert.deepEqual(bo.channels, ["wa", "mail"]);
+  assert.equal(bo.last.channel, "wa"); // WhatsApp 09:00 is newer than the mail at 08:00
+  assert.equal(bo.last.by, "kupac");
+  const solo = out.find(r => r.kind === "mail");
+  assert.equal(solo.id, "mail:new@shop.de");
+  assert.equal(solo.name, "New Shop");
+  assert.equal(solo.status, "novi");
+  assert.deepEqual(solo.channels, ["mail"]);
+  assert.equal(m.filterRows(out, { q: "vaze" }).length, 1);
+  // WhatsApp only, we wrote last
+  const plain = m.mergeMail(m.joinRows([leads[0]], []), []);
+  assert.deepEqual(plain[0].last, { at: "2026-12-08T11:00:00Z", by: "mi", channel: "wa" });
+});
+
+test("team@ mail: route ids and merged timeline", () => {
+  assert.equal(m.isMailId("mail:new@shop.de"), true);
+  assert.equal(m.isMailId("mail:x,contact_id.eq.1@a.com"), false);
+  assert.equal(m.isMailId("mail:bad"), false);
+  assert.equal(m.parseRoute("?id=mail:new@shop.de").id, "mail:new@shop.de");
+  assert.equal(m.parseRoute("?id=mail:a(b)@c.com").id, "");
+  assert.equal(m.hrefFor({ view: "case", id: "mail:new@shop.de" }), "/china/?id=mail%3Anew%40shop.de");
+  const t = m.mergeTimeline(
+    [{ id: 1, direction: "in", body: "hi", created_at: "2026-12-08T10:00:00Z" }],
+    [{ id: "e1", direction: "out", subject: "Ponuda", at: "2026-12-08T09:00:00Z" }]);
+  assert.deepEqual(t.map(x => x.channel), ["mail", "wa"]);
+});

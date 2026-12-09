@@ -50,6 +50,62 @@ export function joinRows(leads, cases) {
   });
 }
 
+// ---------- team@ mail next to WhatsApp (one timeline per client) ----------
+/** Strict address check, the same one the server uses (hub-china-read). */
+export const MAIL_RE = /^[a-z0-9._%+'-]+@[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/;
+export const mailId = email => "mail:" + String(email || "").trim().toLowerCase();
+export const isMailId = id => /^mail:/.test(id || "") && MAIL_RE.test(String(id).slice(5));
+const later = (a, b) => (!a ? b : !b ? a : String(a) > String(b) ? a : b);
+/** Who wrote last on WhatsApp: "kupac" (client) or "mi" (our AI / Tadija). */
+function waLast(r) {
+  const i = r.last_inbound_at, o = r.last_outbound_at;
+  if (!i && !o) return null;
+  return { at: later(i, o), by: i && (!o || String(i) >= String(o)) ? "kupac" : "mi", channel: "wa" };
+}
+/**
+ * Adds the team@ mail groups to the WhatsApp rows: a group joins a lead by wa_contacts id (set by the sync)
+ * or by the contact's e-mail; a group that matches no lead becomes its own row with source "email".
+ * Every row gets channels ["wa"|"mail"], last_at and last {by, channel} over both channels.
+ */
+export function mergeMail(rows, groups) {
+  const byContact = new Map(), byEmail = new Map();
+  for (const r of rows) {
+    const c = r.contact || {};
+    if (c.id) byContact.set(c.id, r);
+    const e = String(c.email || "").trim().toLowerCase();
+    if (e && !byEmail.has(e)) byEmail.set(e, r);
+  }
+  const out = rows.map(r => ({ ...r, kind: "wa", id: r.conversation_id, channels: ["wa"], mail: null, last: waLast(r) }));
+  const index = new Map(out.map(r => [r.conversation_id, r]));
+  for (const g of groups || []) {
+    const hit = (g.contact_id && byContact.get(g.contact_id)) || byEmail.get(g.email);
+    const lastMail = { at: g.last_at, by: g.last_direction === "in" ? "kupac" : "mi", channel: "mail" };
+    if (hit) {
+      const r = index.get(hit.conversation_id);
+      if (r.mail) { r.mail = { ...r.mail, count: r.mail.count + g.count }; if (String(g.last_at) > String(r.mail.last_at)) Object.assign(r.mail, { last_at: g.last_at, last_direction: g.last_direction, last_subject: g.last_subject }); }
+      else r.mail = { ...g };
+      if (!r.channels.includes("mail")) r.channels.push("mail");
+      if (!r.last || String(lastMail.at) > String(r.last.at)) r.last = lastMail;
+      r.last_at = later(r.last_at, g.last_at);
+      continue;
+    }
+    out.push({
+      kind: "mail", id: mailId(g.email), conversation_id: null, channels: ["mail"], mail: { ...g }, case: null, lead: null,
+      contact: { email: g.email, full_name: g.name || "" }, status: "novi",
+      name: g.name || g.email, phone: "", email: g.email, country: "", product: g.last_subject || "", quantity: "",
+      created_at: g.first_at, last_at: g.last_at, last: lastMail,
+    });
+  }
+  return out;
+}
+/** WhatsApp messages and team@ mails of one client in one list, oldest first. */
+export function mergeTimeline(messages = [], emails = []) {
+  return [
+    ...messages.map(m => ({ ...m, channel: "wa", at: m.created_at })),
+    ...emails.map(e => ({ ...e, channel: "mail" })),
+  ].filter(x => x.at).sort((a, b) => String(a.at).localeCompare(String(b.at)));
+}
+
 export function statusCounts(rows) {
   const out = Object.fromEntries(STATUS_IDS.map(id => [id, 0]));
   for (const r of rows) if (r.status in out) out[r.status]++;
@@ -59,7 +115,7 @@ export function statusCounts(rows) {
 export function filterRows(rows, { status = "", q = "" } = {}) {
   const needle = q.trim().toLowerCase();
   return rows.filter(r => (!status || r.status === status) &&
-    (!needle || [r.name, r.phone, r.country, r.product, r.contact && r.contact.email].some(v => String(v || "").toLowerCase().includes(needle))))
+    (!needle || [r.name, r.phone, r.country, r.product, r.contact && r.contact.email, r.mail && r.mail.last_subject].some(v => String(v || "").toLowerCase().includes(needle))))
     .sort((a, b) => String(b.last_at || "").localeCompare(String(a.last_at || "")));
 }
 
@@ -70,7 +126,7 @@ export function parseRoute(search) {
   const id = p.get("id") || "";
   const v = p.get("v");
   const view = v === "upiti" || v === "dobavljaci" ? v : "case";
-  return { view, id: UUID.test(id) || /^demo-/.test(id) ? id : "", status: STATUS_IDS.includes(p.get("s")) ? p.get("s") : "" };
+  return { view, id: UUID.test(id) || /^demo-/.test(id) || isMailId(id) ? id : "", status: STATUS_IDS.includes(p.get("s")) ? p.get("s") : "" };
 }
 export function hrefFor({ view = "case", id = "", status = "" } = {}) {
   const p = new URLSearchParams();

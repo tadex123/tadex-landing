@@ -1,4 +1,4 @@
-// TADEX Hub · TADEX CHINA: read-only access to the WhatsApp +1 data (project tadex-clients).
+// TADEX Hub · TADEX CHINA: read-only access to the WhatsApp +1 data and the team@ mail log (project tadex-clients).
 // Deployed in tadex-clients (it reads its own DB with the built-in service role key, which never leaves the server).
 // Caller = TADEX Hub browser with a tadex-hub session token. We verify that token against tadex-hub and
 // require profiles.is_admin = true (only Tadija). Anything else gets 401/403. This function never writes.
@@ -43,6 +43,34 @@ async function hubAdmin(req: Request): Promise<{ id: string; email: string } | n
 const CONTACT = "id,wa_id,profile_name,full_name,email,country,city,source,newsletter_consent,created_at";
 const LEAD = "segment,budget_range,urgency,shipping,country,product,quantity,language,score,route,summary,handover,handover_reason,offer_status,offer_queued_at,offer_sent_at,offer_note,agreed_price,payment_ready_at,lost_reason,lost_at,updated_at";
 
+// Strict on purpose: the address goes into a PostgREST or() filter, so no commas, parentheses or spaces.
+const EMAIL = /^[a-z0-9._%+'-]+@[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/;
+const MAIL_COLS = "id,gmail_id,thread_id,direction,counterpart_email,counterpart_name,subject,summary,at,contact_id";
+// Opens the thread in Tadija's Workspace mailbox (team@ is a send-as alias there).
+const threadUrl = (t: string) => `https://mail.google.com/mail/u/?authuser=tadija@tadexchina.com#all/${encodeURIComponent(t)}`;
+const mailOut = (m: any) => ({
+  id: m.id, direction: m.direction, counterpart_email: m.counterpart_email, counterpart_name: m.counterpart_name,
+  subject: m.subject, summary: m.summary, at: m.at, thread_url: threadUrl(m.thread_id),
+});
+
+/** One row per client e-mail address: how many mails, the last one, who wrote last. Input sorted newest first. */
+function mailGroups(rows: any[]) {
+  const by = new Map<string, any>();
+  for (const m of rows) {
+    const g = by.get(m.counterpart_email);
+    if (!g) by.set(m.counterpart_email, {
+      email: m.counterpart_email, name: m.counterpart_name || null, count: 1, contact_id: m.contact_id || null,
+      last_at: m.at, last_direction: m.direction, last_subject: m.subject || "", first_at: m.at,
+    });
+    else {
+      g.count++; g.first_at = m.at;
+      if (!g.name && m.counterpart_name) g.name = m.counterpart_name;
+      if (!g.contact_id && m.contact_id) g.contact_id = m.contact_id;
+    }
+  }
+  return [...by.values()];
+}
+
 function shape(c: any) {
   const lead = Array.isArray(c.wa_leads) ? c.wa_leads[0] : c.wa_leads;
   return {
@@ -71,7 +99,10 @@ Deno.serve(async (req) => {
         .select(`id,status,created_at,last_inbound_at,last_outbound_at,wa_contacts(${CONTACT}),wa_leads(${LEAD})`)
         .order("last_inbound_at", { ascending: false, nullsFirst: false }).limit(1000);
       if (error) throw error;
-      return json(req, 200, { leads: (data || []).map(shape) });
+      const { data: mails, error: em } = await db.from("team_emails")
+        .select(MAIL_COLS).order("at", { ascending: false }).limit(5000);
+      if (em) throw em;
+      return json(req, 200, { leads: (data || []).map(shape), mail: mailGroups(mails || []) });
     }
     if (view === "case") {
       const id = url.searchParams.get("id") || "";
@@ -89,7 +120,24 @@ Deno.serve(async (req) => {
         id: m.id, direction: m.direction, author: m.author, body: m.body, created_at: m.created_at,
         media: Array.isArray(m.media) ? m.media.length : 0,
       }));
-      return json(req, 200, { case: { ...shape(c), messages } });
+      const k = c.wa_contacts as any;
+      const addr = String(k?.email || "").trim().toLowerCase();
+      let mq = db.from("team_emails").select(MAIL_COLS).order("at", { ascending: true }).limit(500);
+      mq = k?.id && EMAIL.test(addr) ? mq.or(`contact_id.eq.${k.id},counterpart_email.eq.${addr}`)
+        : k?.id ? mq.eq("contact_id", k.id) : mq.eq("counterpart_email", "-");
+      const { data: mails, error: e3 } = await mq;
+      if (e3) throw e3;
+      return json(req, 200, { case: { ...shape(c), messages, emails: (mails || []).map(mailOut) } });
+    }
+    if (view === "mail") {
+      const addr = String(url.searchParams.get("email") || "").trim().toLowerCase();
+      if (!EMAIL.test(addr) || addr.length > 254) return json(req, 400, { error: "email" });
+      const { data: mails, error } = await db.from("team_emails").select(MAIL_COLS)
+        .eq("counterpart_email", addr).order("at", { ascending: true }).limit(500);
+      if (error) throw error;
+      if (!mails || !mails.length) return json(req, 404, { error: "not_found" });
+      const g = mailGroups([...mails].reverse())[0];
+      return json(req, 200, { mail: { ...g, emails: mails.map(mailOut) } });
     }
     return json(req, 400, { error: "view" });
   } catch (e) {

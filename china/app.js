@@ -50,8 +50,8 @@ function dbMessage(error) {
 }
 async function load(force = false) {
   if (cache && !force) return cache;
-  const [leads, cases] = await Promise.all([store.listLeads(), store.listCases()]);
-  cache = { leads, cases, rows: model.joinRows(leads, cases) };
+  const [{ leads, mail }, cases] = await Promise.all([store.listInbox(), store.listCases()]);
+  cache = { leads, mail, cases, rows: model.mergeMail(model.joinRows(leads, cases), mail) };
   return cache;
 }
 function go(route) {
@@ -83,9 +83,9 @@ async function renderCaseFile(route) {
   const status = model.CASE_STATUSES.includes(route.status) ? route.status : "spreman";
   const list = model.filterRows(all, { status });
   const counts = model.statusCounts(all);
-  const id = route.id || (matchMedia("(min-width: 980px)").matches && list[0] ? list[0].conversation_id : "");
+  const id = route.id || (matchMedia("(min-width: 980px)").matches && list[0] ? list[0].id : "");
   app.innerHTML = `
-    <div class="desk${route.id ? " has-id" : ""}">
+    <div class="desk${route.id ? " has-id" : ""}${model.isMailId(route.id) ? " solo" : ""}">
       <aside class="queue" aria-label="Klijenti">
         <div class="q-head">
           <h1>Case file</h1>
@@ -94,7 +94,7 @@ async function renderCaseFile(route) {
         <div class="seg" role="tablist">${CASE_FILTERS.map(([s, l]) =>
           `<a role="tab" aria-selected="${s === status}" ${linkAttrs("case", "", s === "spreman" ? "" : s)}>${l}<b>${counts[s]}</b></a>`).join("")}</div>
         <ol class="q-list">${list.map(r => `
-          <li><a class="q-item${r.conversation_id === id ? " on" : ""}" ${linkAttrs("case", r.conversation_id, status === "spreman" ? "" : status)}>
+          <li><a class="q-item${r.id === id ? " on" : ""}" ${linkAttrs("case", r.id, status === "spreman" ? "" : status)}>
             <span class="q-top"><strong>${esc(r.name)}</strong><span class="q-ago">${esc(model.ago(r.last_at))}</span></span>
             <span class="q-prod">${esc(r.product || "Proizvod još nije poznat")}${r.quantity ? ` · ${esc(r.quantity)}` : ""}</span>
             <span class="q-meta">${esc(r.country || "—")}${r.lead && r.lead.agreed_price ? `<span class="q-price">${esc(r.lead.agreed_price)}</span>` : ""}</span>
@@ -106,8 +106,63 @@ async function renderCaseFile(route) {
   if (id) await renderDossier(id, status);
 }
 
+// One entry of the merged WhatsApp + team@ timeline.
+const WHO = { client: "Klijent", ai: "AI", tadija: "Tadija", system: "Sistem" };
+function feedItem(m) {
+  if (m.channel === "mail") return `<li class="b ${m.direction === "in" ? "in" : "out"} mail">
+    <span class="b-who">${icon("mail")} ${m.direction === "in" ? "Kupac → team@" : "team@ → kupac"}</span>
+    <p><strong>${esc(m.subject || "(bez naslova)")}</strong>${m.summary ? `<br>${esc(m.summary)}` : ""}</p>
+    <span class="b-foot"><time datetime="${esc(m.at)}">${esc(model.fmtBoth(m.at))}</time>${m.thread_url ? ` · <a href="${esc(m.thread_url)}" target="_blank" rel="noopener">Otvori u Gmailu</a>` : ""}</span></li>`;
+  return `<li class="b ${m.direction === "in" ? "in" : "out"} a-${esc(m.author)}">
+    <span class="b-who">${icon("wa")} ${esc(WHO[m.author] || m.author)}</span>
+    <p>${esc(m.body)}${m.media ? ` <em>· ${m.media} prilog</em>` : ""}</p>
+    <time datetime="${esc(m.created_at)}">${esc(model.fmtBoth(m.created_at))}</time></li>`;
+}
+/** Short list of the last team@ mails, visible without opening the whole conversation. */
+function mailStrip(emails) {
+  const last = emails.slice(-3).reverse();
+  return `<div class="mail-strip"><p class="ms-h">${icon("mail")} team@ · ${emails.length} ${emails.length === 1 ? "mail" : "mailova"}</p>
+    <ul>${last.map(m => `<li><span class="ms-dir ${m.direction}">${m.direction === "in" ? "Kupac" : "Mi"}</span>
+      <span class="ms-s">${m.thread_url ? `<a href="${esc(m.thread_url)}" target="_blank" rel="noopener">${esc(m.subject || "(bez naslova)")}</a>` : esc(m.subject || "(bez naslova)")}
+      ${m.summary ? `<span class="ms-sum">${esc(m.summary)}</span>` : ""}</span>
+      <span class="ms-t">${esc(model.ago(m.at))}</span></li>`).join("")}</ul></div>`;
+}
+
+// Client who only wrote to / got mail from team@ (no WhatsApp yet): contact + mail timeline.
+async function renderMailDossier(email, status) {
+  const box = $("#dossier");
+  let g;
+  try { g = await store.getMail(email); }
+  catch (error) { box.innerHTML = `<p class="msg bad">${esc(dbMessage(error))}</p>`; return; }
+  if (!g) { box.innerHTML = '<p class="msg">Za ovu adresu nema mailova.</p>'; return; }
+  const emails = g.emails || [];
+  box.innerHTML = `
+    <a class="d-back" ${linkAttrs("upiti", "", status && status !== "spreman" ? status : "")}>${icon("back")} Svi upiti</a>
+    <header class="d-head">
+      <div>
+        <p class="d-k">Upit · email</p>
+        <h2>${esc(g.name || g.email)}</h2>
+        <p class="d-sub">${esc(g.last_subject || "")}</p>
+      </div>
+    </header>
+    <section class="d-sec" aria-labelledby="m1"><h3 id="m1"><span>01</span>Kontakt</h3>
+      <dl class="kv">
+        <dt>Ime</dt><dd>${esc(g.name || "—")}</dd>
+        <dt>Email</dt><dd><a href="mailto:${esc(g.email)}">${esc(g.email)}</a></dd>
+        <dt>Izvor</dt><dd>Email na team@tadexchina.com</dd>
+        <dt>Prvi kontakt</dt><dd>${when(g.first_at)}</dd>
+        <dt>Zadnji</dt><dd>${when(g.last_at)} · ${g.last_direction === "in" ? "pisao kupac" : "pisali mi"}</dd>
+      </dl>
+    </section>
+    <section class="d-sec" aria-labelledby="m2"><h3 id="m2"><span>02</span>Mailovi · team@</h3>
+      <p class="hint">Samo naslov i kratki sažetak svakog maila. Cijeli mail i prilozi ostaju u Gmailu. Kad se kupac javi na WhatsApp s ovim emailom, mailovi idu u njegov dosje.</p>
+      <ol class="chat-list">${emails.map(m => feedItem({ ...m, channel: "mail" })).join("")}</ol>
+    </section>`;
+}
+
 async function renderDossier(id, status) {
   const box = $("#dossier");
+  if (model.isMailId(id)) return renderMailDossier(id.slice(5), status);
   let c;
   try { c = await store.getCase(id); }
   catch (error) { box.innerHTML = `<p class="msg bad">${esc(dbMessage(error))}</p>`; return; }
@@ -123,6 +178,8 @@ async function renderDossier(id, status) {
   const auto = model.autoStatus(c.lead);
   const facts = [["Segment", l.segment], ["Budžet", l.budget_range], ["Hitnost", l.urgency], ["Prijevoz", l.shipping], ["Jezik", l.language], ["Ocjena", l.score != null ? `${l.score}/100` : ""]].filter(([, v]) => v);
   const msgs = c.messages || [];
+  const emails = c.emails || [];
+  const feed = model.mergeTimeline(msgs, emails);
   const phoneDigits = String(k.wa_id || "").replace(/[^\d]/g, "");
   box.innerHTML = `
     <a class="d-back" ${linkAttrs("case", "", status === "spreman" ? "" : status)}>${icon("back")} Svi klijenti</a>
@@ -153,14 +210,12 @@ async function renderDossier(id, status) {
       </dl>
     </section>
 
-    <section class="d-sec" aria-labelledby="s2"><h3 id="s2"><span>02</span>Razgovor na WhatsAppu</h3>
+    <section class="d-sec" aria-labelledby="s2"><h3 id="s2"><span>02</span>Razgovor · WhatsApp i team@</h3>
       <p class="summary">${esc(l.summary || "AI još nije napisao sažetak.")}</p>
       ${facts.length ? `<ul class="facts">${facts.map(([a, b]) => `<li><span>${esc(a)}</span>${esc(b)}</li>`).join("")}</ul>` : ""}
-      ${msgs.length ? `<details class="chat"><summary>Cijeli razgovor · ${msgs.length} poruka</summary>
-        <ol>${msgs.map(m => `<li class="b ${m.direction === "in" ? "in" : "out"} a-${esc(m.author)}">
-          <span class="b-who">${esc({ client: "Klijent", ai: "AI", tadija: "Tadija", system: "Sistem" }[m.author] || m.author)}</span>
-          <p>${esc(m.body)}${m.media ? ` <em>· ${m.media} prilog</em>` : ""}</p>
-          <time datetime="${esc(m.created_at)}">${esc(model.fmtBoth(m.created_at))}</time></li>`).join("")}</ol></details>` : ""}
+      ${emails.length ? mailStrip(emails) : ""}
+      ${feed.length ? `<details class="chat"><summary>Cijeli razgovor · ${msgs.length} ${msgs.length === 1 ? "poruka" : "poruka"} na WhatsAppu${emails.length ? ` · ${emails.length} ${emails.length === 1 ? "mail" : "mailova"}` : ""}</summary>
+        <ol>${feed.map(feedItem).join("")}</ol></details>` : ""}
     </section>
 
     <section class="d-sec" aria-labelledby="s3"><h3 id="s3"><span>03</span>Artikli i količine</h3>
@@ -342,6 +397,7 @@ async function renderDossier(id, status) {
 }
 
 // ---------- Upiti ----------
+const chans = r => `<span class="chs">` + r.channels.map(c => `<span class="ch ch-${c}" title="${c === "wa" ? "WhatsApp +1" : `team@ · ${r.mail ? r.mail.count : 0} ${r.mail && r.mail.count === 1 ? "mail" : "mailova"}`}">${icon(c)}<span class="sr">${c === "wa" ? "WhatsApp" : "Email"}</span></span>`).join("") + "</span>";
 const PIPE = ["novi", "ponuda", "spreman", "placeno", "isporuceno"];
 const listState = { q: "" };
 async function renderUpiti(route) {
@@ -351,25 +407,26 @@ async function renderUpiti(route) {
     const list = model.filterRows(rows, { status: route.status, q: listState.q });
     $("#rows").innerHTML = list.map(r => `
       <tr>
-        <td data-k="Klijent"><a class="row-link" ${linkAttrs("case", r.conversation_id)}><strong>${esc(r.name)}</strong><span class="mono">${esc(r.phone)}</span></a></td>
+        <td data-k="Klijent"><a class="row-link" ${linkAttrs("case", r.id)}><strong>${esc(r.name)}</strong><span class="mono">${esc(r.phone || (r.kind === "mail" ? r.email : ""))}</span></a></td>
+        <td data-k="Kanal" class="t-ch">${chans(r)}</td>
         <td data-k="Država">${esc(r.country || "—")}</td>
         <td data-k="Proizvod"><span>${esc(r.product || "—")}${r.quantity ? `<span class="muted"> · ${esc(r.quantity)}</span>` : ""}</span></td>
         <td data-k="Status">${pill(r.status)}</td>
-        <td data-k="Zadnja poruka" class="t-when">${esc(model.ago(r.last_at))}<span>${esc(model.fmtBoth(r.last_at))}</span></td>
-      </tr>`).join("") || `<tr class="empty"><td colspan="5">${rows.length ? "Ništa ne odgovara pretrazi." : "Još nema upita s WhatsAppa +1."}</td></tr>`;
+        <td data-k="Zadnji kontakt" class="t-when">${esc(model.ago(r.last_at))}${r.last ? ` <em class="lw lw-${r.last.by}">${icon(r.last.channel)} ${r.last.by === "kupac" ? "kupac" : "mi"}</em>` : ""}<span>${esc(model.fmtBoth(r.last_at))}</span></td>
+      </tr>`).join("") || `<tr class="empty"><td colspan="6">${rows.length ? "Ništa ne odgovara pretrazi." : "Još nema upita s WhatsAppa +1 ni na team@."}</td></tr>`;
   };
   app.innerHTML = `
     <div class="head">
-      <div><h1>Upiti</h1><p class="sub">Svi leadovi s WhatsAppa +1 (341) 212-7888. Podaci se samo čitaju iz WhatsApp sistema.</p></div>
+      <div><h1>Upiti</h1><p class="sub">Svi upiti s WhatsAppa +1 i team@ i njihov status. Podaci se samo čitaju; ništa se odavde ne šalje.</p></div>
     </div>
     <ol class="pipe">${PIPE.map((s, i) => `<li><a ${linkAttrs("upiti", "", route.status === s ? "" : s)} aria-current="${route.status === s}" class="p-${s}">
       <span class="p-n">${counts[s]}</span><span class="p-l">${esc(model.statusLabel(s))}</span></a>${i < PIPE.length - 1 ? '<span class="p-arrow" aria-hidden="true"></span>' : ""}</li>`).join("")}
       <li class="p-lost"><a ${linkAttrs("upiti", "", route.status === "izgubljen" ? "" : "izgubljen")} aria-current="${route.status === "izgubljen"}"><span class="p-n">${counts.izgubljen}</span><span class="p-l">Izgubljen</span></a></li></ol>
     <div class="tools">
-      <label class="search">${icon("search")}<input id="q" type="search" placeholder="Ime, broj, država, proizvod" value="${esc(listState.q)}" aria-label="Pretraga"></label>
+      <label class="search">${icon("search")}<input id="q" type="search" placeholder="Ime, broj, email, država, proizvod" value="${esc(listState.q)}" aria-label="Pretraga"></label>
       ${route.status ? `<a class="clear" ${linkAttrs("upiti")}>${icon("x")} ${esc(model.statusLabel(route.status))}</a>` : ""}
     </div>
-    <table class="leads"><thead><tr><th>Klijent</th><th>Država</th><th>Proizvod</th><th>Status</th><th>Zadnja poruka</th></tr></thead><tbody id="rows"></tbody></table>`;
+    <table class="leads"><thead><tr><th>Klijent</th><th><span class="sr">Kanal</span></th><th>Država</th><th>Proizvod</th><th>Status</th><th>Zadnji kontakt</th></tr></thead><tbody id="rows"></tbody></table>`;
   draw();
   $("#q").addEventListener("input", e => { listState.q = e.target.value; draw(); });
 }

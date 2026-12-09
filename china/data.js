@@ -1,5 +1,5 @@
 // TADEX CHINA data layer.
-// Real: WhatsApp +1 data (tadex-clients) READ-ONLY through /sbc/hub-china-read (checks is_admin server-side);
+// Real: WhatsApp +1 data and team@ mail log (tadex-clients) READ-ONLY through /sbc/hub-china-read (checks is_admin server-side);
 //       Tadija's own additions in tadex-hub tables cn_cases, cn_case_items, cn_log (RLS is_admin; supabase/tadex-china.sql).
 // Preview (?preview=admin on a local server without config): in-memory demo data. All names/numbers are invented.
 import { hubDb, previewMode, accessToken } from "/auth.js";
@@ -30,8 +30,14 @@ function real() {
   }
   return {
     demo: false,
-    async listLeads() { return ((await wa({ view: "leads" })).leads || []).map(cleanLead); },
+    async listLeads() { return (await this.listInbox()).leads; },
+    // WhatsApp leads + team@ mail grouped per client address (metadata + short summary only).
+    async listInbox() { const r = await wa({ view: "leads" }); return { leads: (r.leads || []).map(cleanLead), mail: r.mail || [] }; },
     async getCase(id) { return cleanLead((await wa({ view: "case", id })).case); },
+    async getMail(email) {
+      try { return (await wa({ view: "mail", email })).mail; }
+      catch (e) { if (/: 404$/.test(e.message)) return null; throw e; }
+    },
     async listCases() { return must(await (await db()).from("cn_cases").select("*").limit(5000)); },
     async ensureCase(conversationId) {
       const found = must(await (await db()).from("cn_cases").select("*").eq("conversation_id", conversationId).maybeSingle());
@@ -101,6 +107,26 @@ function demo() {
     ],
     [conv(2)]: [["in", "client", "Hi, I need glow-in-the-dark pebbles, 50 kg, mixed colours.", 200], ["out", "ai", "Hi Jonas! Sure, we source those in Yiwu. Size and colours?", 199.9], ["in", "client", "Price is fine, please send the proforma.", 26]],
   };
+  // team@ mails (invented). Matched to Ivana by e-mail; Petra wrote only by mail, so she becomes her own "email" row.
+  const mails = [
+    { id: "m1", direction: "out", counterpart_email: "ivana@example.com", counterpart_name: "Ivana Primjer", subject: "Ponuda #DEMO-01 · šarke i klizači",
+      summary: "Poslana ponuda s 3 artikla i prijevozom do Splita, ukupno 1.480 EUR. Rok isporuke 35 dana od uplate.", at: iso(89), thread_url: "https://mail.google.com/" },
+    { id: "m2", direction: "in", counterpart_email: "ivana@example.com", counterpart_name: "Ivana Primjer", subject: "Re: Ponuda #DEMO-01 · šarke i klizači",
+      summary: "Pita može li R1 račun na firmu i da li su klizači s potpunim izvlačenjem.", at: iso(60), thread_url: "https://mail.google.com/" },
+    { id: "m3", direction: "in", counterpart_email: "petra@example.org", counterpart_name: "Petra Uzorak", subject: "Upit: staklene vaze za cvjećaru",
+      summary: "Cvjećara iz Zagreba traži 300 staklenih vaza u 3 veličine, pita za cijenu s dostavom.", at: iso(30), thread_url: "https://mail.google.com/" },
+    { id: "m4", direction: "out", counterpart_email: "petra@example.org", counterpart_name: "Petra Uzorak", subject: "Re: Upit: staklene vaze za cvjećaru",
+      summary: "Zahvalili na upitu, tražimo fotografije i dimenzije vaza; ponuda za 2–3 dana.", at: iso(28), thread_url: "https://mail.google.com/" },
+  ];
+  const groups = () => {
+    const by = new Map();
+    for (const m of [...mails].sort((a, b) => b.at.localeCompare(a.at))) {
+      const g = by.get(m.counterpart_email);
+      if (!g) by.set(m.counterpart_email, { email: m.counterpart_email, name: m.counterpart_name, count: 1, contact_id: null, last_at: m.at, last_direction: m.direction, last_subject: m.subject, first_at: m.at });
+      else { g.count++; g.first_at = m.at; }
+    }
+    return [...by.values()];
+  };
   const state = { cases: [], items: [], log: [], quotes: [], suppliers: [
     { id: "demo-sup-1", name_cn: "义乌市示例五金商行", name_en: "Yiwu Primjer Hardware", uscc: "91330782MA2DEM001X", market: "Yiwu International Trade City, District 2", stand: "2-1-10001",
       category: "Okovi, šarke, klizači", contact_name: "Ms. Demo", phone: "+86 138 0000 0001", wechat: "demo_hardware", email: "", note: "Izmišljen dobavljač za demo.",
@@ -132,10 +158,18 @@ function demo() {
   return {
     demo: true,
     async listLeads() { return structuredClone(leads); },
+    async listInbox() { return { leads: structuredClone(leads), mail: groups() }; },
     async getCase(id) {
       const l = leads.find(x => x.conversation_id === id);
       if (!l) return null;
-      return { ...structuredClone(l), messages: (messages[id] || []).map(([direction, author, body, h], i) => ({ id: i + 1, direction, author, body, created_at: iso(h), media: 0 })) };
+      const email = String(l.contact && l.contact.email || "").toLowerCase();
+      return { ...structuredClone(l), messages: (messages[id] || []).map(([direction, author, body, h], i) => ({ id: i + 1, direction, author, body, created_at: iso(h), media: 0 })),
+        emails: structuredClone(mails.filter(m => email && m.counterpart_email === email).sort((a, b) => a.at.localeCompare(b.at))) };
+    },
+    async getMail(email) {
+      const list = mails.filter(m => m.counterpart_email === email).sort((a, b) => a.at.localeCompare(b.at));
+      if (!list.length) return null;
+      return { ...groups().find(g => g.email === email), emails: structuredClone(list) };
     },
     async listCases() { return structuredClone(state.cases); },
     async ensureCase(conversationId) {

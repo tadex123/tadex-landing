@@ -234,19 +234,53 @@ async function main() {
     await a.goto(`${B}/china/?v=upiti&preview=admin`);
     await a.waitForSelector("#rows tr");
     const all = await a.$$eval("#rows tr", els => els.length);
-    must(all === 5, `redova: ${all}`);
+    must(all === 6, `redova: ${all}`);
     await a.click(".pipe a.p-novi");
     await a.waitForURL(/s=novi/);
     const novi = await a.$$eval("#rows tr", els => els.length);
-    must(novi === 1, `novi: ${novi}`);
+    must(novi === 2, `novi: ${novi}`);
     await a.click(".clear");
-    await a.waitForFunction(() => document.querySelectorAll("#rows tr").length === 5);
+    await a.waitForFunction(() => document.querySelectorAll("#rows tr").length === 6);
     await a.fill("#q", "kamen");
     const q = await a.$$eval("#rows tr", els => els.length);
     must(q === 1, `pretraga: ${q}`);
     await a.click("#rows .row-link");
     await a.waitForSelector(".d-head h2");
     return `${all} upita`;
+  });
+
+  await check("Admin team@", "upiti: kanal WA/mail, zadnji kontakt, kupac samo s mailom", async () => {
+    await a.goto(`${B}/china/?v=upiti&preview=admin`);
+    await a.waitForSelector("#rows tr");
+    must(/team@/.test(await a.textContent(".head .sub")), "opis bez team@");
+    const ivana = a.locator("#rows tr", { hasText: "Ivana Primjer" });
+    must(await ivana.locator(".ch-wa").count() === 1 && await ivana.locator(".ch-mail").count() === 1, "Ivana: nema obje ikone");
+    must(await ivana.locator(".lw").count() === 1, "nema ko je zadnji pisao");
+    const petra = a.locator("#rows tr", { hasText: "Petra Uzorak" });
+    must(await petra.locator(".ch-mail").count() === 1 && await petra.locator(".ch-wa").count() === 0, "Petra: kanal");
+    must(/kupac|mi/.test(await petra.locator(".lw").textContent()), "Petra: zadnji");
+    await a.fill("#q", "petra@example.org");
+    must(await a.$$eval("#rows tr", els => els.length) === 1, "pretraga po emailu");
+    await a.fill("#q", "");
+    await petra.locator(".row-link").click();
+    await a.waitForURL(/id=mail%3Apetra/);
+    await a.waitForSelector(".d-head h2");
+    const txt = await a.textContent("#dossier");
+    must(/Petra Uzorak/.test(txt) && /staklene vaze/.test(txt) && /Otvori u Gmailu/.test(txt), "mail dosje");
+    must(await a.locator("#dossier .b.mail").count() === 2, "2 maila u vremenskoj liniji");
+    must(await a.isHidden(".queue"), "lista case filea vidljiva uz mail dosje");
+  });
+
+  await check("Admin team@", "WA dosje: mailovi u istoj vremenskoj liniji", async () => {
+    await a.goto(`${B}/china/?id=demo-1&preview=admin`);
+    await a.waitForSelector(".d-head h2");
+    must(/WhatsApp i team@/.test(await a.textContent("#s2")), "naslov 02");
+    must(await a.locator(".mail-strip li").count() === 2, "traka s mailovima");
+    await a.click("details.chat summary");
+    const order = await a.$$eval("details.chat ol > li", els => els.map(e => e.classList.contains("mail") ? "M" : "W").join(""));
+    must(order.length === 9 && (order.match(/M/g) || []).length === 2, `redoslijed ${order}`);
+    must(order.indexOf("M") > 0 && order.lastIndexOf("M") < order.length - 1, `mailovi nisu između poruka: ${order}`);
+    return order;
   });
 
   // ---------- others: never see it ----------
@@ -270,12 +304,15 @@ async function main() {
       const txt = await p.textContent("main");
       must(/Nemaš pristup/.test(txt) && !/Ivana|Jonas|Case file/.test(txt), "vidi podatke");
       must(await p.isHidden(".tabs"), "tabovi vidljivi");
+      await p.goto(`${B}/china/?id=mail:petra@example.org&preview=${role}`);
+      await p.waitForSelector(".noaccess");
+      must(!/Petra|vaze/.test(await p.textContent("main")), "vidi mail kupca");
     });
   }
 
   // ---------- mobile ----------
   const m = await page("admin", { mobile: true });
-  for (const url of ["/china/", "/china/?id=demo-1", "/china/?v=upiti", "/china/?v=dobavljaci", "/china/?v=dobavljaci&id=demo-sup-2", "/"]) {
+  for (const url of ["/china/", "/china/?id=demo-1", "/china/?v=upiti", "/china/?v=dobavljaci", "/china/?v=dobavljaci&id=demo-sup-2", "/china/?id=mail:petra@example.org", "/"]) {
     await check("Mobitel 375", `bez širenja: ${url}`, async () => {
       await m.goto(`${B}${url}${url.includes("?") ? "&" : "?"}preview=admin`);
       await m.waitForTimeout(500);

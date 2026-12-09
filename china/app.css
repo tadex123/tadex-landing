@@ -358,20 +358,23 @@ textarea{resize:vertical;min-height:84px;line-height:1.5}
 .lw{display:inline-flex;align-items:center;gap:3px;margin-left:6px;padding:1px 7px;border-radius:999px;font-style:normal;font-size:.72rem;font-weight:750}
 .lw-kupac{background:var(--warn-l);color:var(--warn)}
 .lw-mi{background:#eef1f5;color:var(--ink-2)}
+.mail-strip .lw-mi{background:#fff}
 .mail-strip{margin:14px 0 4px;padding:12px 14px;border:1px solid #cfe2f5;border-radius:12px;background:var(--blue-l)}
 .ms-h{margin:0 0 6px;font-size:.72rem;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:var(--blue);display:flex;align-items:center;gap:6px}
 .mail-strip ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
 .mail-strip li{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:baseline;font-size:.9rem}
-.ms-dir{font-size:.7rem;font-weight:800;padding:1px 7px;border-radius:999px;background:#fff;color:var(--ink-2)}
-.ms-dir.in{color:var(--warn)}
+.mail-strip .lw{margin:0}
+.tw{display:inline-flex;align-items:center;font-weight:600;white-space:nowrap}
 .ms-s{min-width:0}
 .ms-s a{font-weight:700;text-decoration:none}
 .ms-s a:hover{text-decoration:underline}
 .ms-sum{display:block;color:var(--ink-2);font-size:.85rem;overflow-wrap:anywhere}
 .ms-t{font-size:.78rem;color:var(--ink-3);white-space:nowrap}
-.b.mail{background:#fff;border-color:#cfe2f5;box-shadow:inset 3px 0 0 var(--blue)}
+.b.mail{background:#fff;border-color:#a9c8ea}
+.b.mail .b-who{color:var(--blue)}
 .b.mail.out{background:var(--blue-l)}
-.b-foot{display:block;font-size:.72rem;color:var(--ink-3)}
+.b-foot{display:flex;flex-wrap:wrap;gap:2px 12px;font-size:.72rem;color:var(--ink-3)}
+.b-foot a{font-weight:650}
 .chat-list{list-style:none;margin:12px 0 0;padding:16px;display:flex;flex-direction:column;gap:10px;background:var(--paper);border-radius:14px}
 .hint{color:var(--ink-2);font-size:.9rem}
 @media (max-width:640px){

@@ -106,13 +106,15 @@ async function renderCaseFile(route) {
   if (id) await renderDossier(id, status);
 }
 
+// "Who wrote last" chip, same in the list, the mail strip and the mail dossier.
+const lastBy = (by, channel) => `<em class="lw lw-${by === "in" || by === "kupac" ? "kupac" : "mi"}">${channel ? icon(channel) + " " : ""}${by === "in" || by === "kupac" ? "kupac" : "mi"}</em>`;
 // One entry of the merged WhatsApp + team@ timeline.
 const WHO = { client: "Klijent", ai: "AI", tadija: "Tadija", system: "Sistem" };
 function feedItem(m) {
   if (m.channel === "mail") return `<li class="b ${m.direction === "in" ? "in" : "out"} mail">
     <span class="b-who">${icon("mail")} ${m.direction === "in" ? "Kupac → team@" : "team@ → kupac"}</span>
     <p><strong>${esc(m.subject || "(bez naslova)")}</strong>${m.summary ? `<br>${esc(m.summary)}` : ""}</p>
-    <span class="b-foot"><time datetime="${esc(m.at)}">${esc(model.fmtBoth(m.at))}</time>${m.thread_url ? ` · <a href="${esc(m.thread_url)}" target="_blank" rel="noopener">Otvori u Gmailu</a>` : ""}</span></li>`;
+    <span class="b-foot"><time datetime="${esc(m.at)}">${esc(model.fmtBoth(m.at))}</time>${m.thread_url ? `<a href="${esc(m.thread_url)}" target="_blank" rel="noopener">Otvori u Gmailu</a>` : ""}</span></li>`;
   return `<li class="b ${m.direction === "in" ? "in" : "out"} a-${esc(m.author)}">
     <span class="b-who">${icon("wa")} ${esc(WHO[m.author] || m.author)}</span>
     <p>${esc(m.body)}${m.media ? ` <em>· ${m.media} prilog</em>` : ""}</p>
@@ -122,7 +124,7 @@ function feedItem(m) {
 function mailStrip(emails) {
   const last = emails.slice(-3).reverse();
   return `<div class="mail-strip"><p class="ms-h">${icon("mail")} team@ · ${emails.length} ${emails.length === 1 ? "mail" : "mailova"}</p>
-    <ul>${last.map(m => `<li><span class="ms-dir ${m.direction}">${m.direction === "in" ? "Kupac" : "Mi"}</span>
+    <ul>${last.map(m => `<li>${lastBy(m.direction)}
       <span class="ms-s">${m.thread_url ? `<a href="${esc(m.thread_url)}" target="_blank" rel="noopener">${esc(m.subject || "(bez naslova)")}</a>` : esc(m.subject || "(bez naslova)")}
       ${m.summary ? `<span class="ms-sum">${esc(m.summary)}</span>` : ""}</span>
       <span class="ms-t">${esc(model.ago(m.at))}</span></li>`).join("")}</ul></div>`;
@@ -151,7 +153,7 @@ async function renderMailDossier(email, status) {
         <dt>Email</dt><dd><a href="mailto:${esc(g.email)}">${esc(g.email)}</a></dd>
         <dt>Izvor</dt><dd>Email na team@tadexchina.com</dd>
         <dt>Prvi kontakt</dt><dd>${when(g.first_at)}</dd>
-        <dt>Zadnji</dt><dd>${when(g.last_at)} · ${g.last_direction === "in" ? "pisao kupac" : "pisali mi"}</dd>
+        <dt>Zadnji</dt><dd>${when(g.last_at)} ${lastBy(g.last_direction, "mail")}</dd>
       </dl>
     </section>
     <section class="d-sec" aria-labelledby="m2"><h3 id="m2"><span>02</span>Mailovi · team@</h3>
@@ -412,7 +414,7 @@ async function renderUpiti(route) {
         <td data-k="Država">${esc(r.country || "—")}</td>
         <td data-k="Proizvod"><span>${esc(r.product || "—")}${r.quantity ? `<span class="muted"> · ${esc(r.quantity)}</span>` : ""}</span></td>
         <td data-k="Status">${pill(r.status)}</td>
-        <td data-k="Zadnji kontakt" class="t-when">${esc(model.ago(r.last_at))}${r.last ? ` <em class="lw lw-${r.last.by}">${icon(r.last.channel)} ${r.last.by === "kupac" ? "kupac" : "mi"}</em>` : ""}<span>${esc(model.fmtBoth(r.last_at))}</span></td>
+        <td data-k="Zadnji kontakt" class="t-when"><b class="tw">${esc(model.ago(r.last_at))}${r.last ? " " + lastBy(r.last.by, r.last.channel) : ""}</b><span>${esc(model.fmtBoth(r.last_at))}</span></td>
       </tr>`).join("") || `<tr class="empty"><td colspan="6">${rows.length ? "Ništa ne odgovara pretrazi." : "Još nema upita s WhatsAppa +1 ni na team@."}</td></tr>`;
   };
   app.innerHTML = `

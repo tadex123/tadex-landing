@@ -283,6 +283,68 @@ async function main() {
     return order;
   });
 
+  await check("Admin Dobavljači", "jedan imenik: filter po izvoru, robi, provjeri, pretraga", async () => {
+    await a.goto(`${B}/china/?v=dobavljaci&preview=admin`);
+    await a.waitForSelector(".sup-item");
+    must(/^Dobavljači$/.test((await a.textContent("h1")).trim()), "naslov");
+    const all = await a.locator(".sup-item").count();
+    const pick = async (src, n) => {
+      await a.click(`#src-filter [data-src="${src}"]`);
+      await a.waitForFunction(k => document.querySelectorAll(".sup-item").length === k, n);
+    };
+    await pick("alibaba", 1);
+    must(/Lumen Demo Factory/.test(await a.textContent("#sup-rows")), "Alibaba filter");
+    await pick("yiwugo", 2); // Yiwugo radnja + dobavljač s Yiwugo ponudom
+    await pick("1688", 2);   // 1688 link + 1688 ponuda (agent-ponude)
+    await pick("", all);
+    await a.selectOption("#sver", "da");
+    await a.waitForFunction(() => document.querySelectorAll(".sup-item").length === 1);
+    must(/Yiwu Primjer Hardware/.test(await a.textContent("#sup-rows")), "provjereni");
+    await a.selectOption("#sver", "");
+    await a.selectOption("#scat", "Nakit");
+    await a.waitForFunction(() => document.querySelectorAll(".sup-item").length === 1);
+    await a.selectOption("#scat", "");
+    await a.fill("#sq", "lumen-demo.made-in-china");
+    await a.waitForFunction(() => document.querySelectorAll(".sup-item").length === 1);
+    await a.fill("#sq", "");
+    await a.waitForFunction(k => document.querySelectorAll(".sup-item").length === k, all);
+    return `${all} dobavljača`;
+  });
+  await check("Admin Dobavljači", "izvori, zadnje ponude i predmeti; 1688 radnja bez duplog unosa", async () => {
+    await a.click('.sup-item:has-text("Yiwu Primjer Hardware")');
+    await a.waitForSelector("#sup-form");
+    const head = await a.textContent(".sup-head");
+    must(/Yiwu tržnica/.test(head) && /1688\.com/.test(head) && /WeChat/.test(head) && /Provjeren/.test(head), `izvori: ${head}`);
+    must(/POTVRĐENO/.test(await a.textContent(".sq-table")), "zadnja ponuda bez POTVRĐENO");
+    must(await a.locator(".sup-cases a").count() >= 1, "nema predmeta");
+    // add an Alibaba shop to an existing supplier (no new row)
+    const before = await a.locator(".sup-item").count();
+    await a.click("#lk-add");
+    const row = a.locator("#lks .lk").last();
+    await row.locator('[name="lk_kind"]').selectOption("alibaba");
+    await row.locator('[name="lk_url"]').fill("javascript:alert(1)");
+    await a.click("#sup-form button[type=submit]");
+    await a.waitForSelector("#toast.on");
+    must(/https/.test(await a.textContent("#toast")), "loš link nije odbijen");
+    await row.locator('[name="lk_url"]').fill("https://primjer-hardware.en.alibaba.example");
+    await row.locator('[name="lk_years"]').fill("4");
+    await a.click("#sup-form button[type=submit]");
+    await a.waitForFunction(() => /Alibaba/.test(document.querySelector(".sup-head")?.textContent || ""));
+    must(await a.locator(".sup-item").count() === before, "dupli dobavljač");
+    must(/links/.test(await a.textContent(".log")) || (await a.locator(".log li").count()) > 0, "dnevnik");
+    // a new supplier with the same 1688 shop → duplicate warning (e2e accepts dialogs, so it is checked via a fresh dialog listener)
+    await a.click("#sup-new");
+    await a.waitForSelector("#sup-form");
+    await a.fill('#sup-form [name="name_en"]', "E2E Dupli");
+    await a.click("#lk-add");
+    await a.locator('#lks .lk [name="lk_url"]').fill("https://shop-primjer.1688.com/");
+    let warned = "";
+    a.once("dialog", d => { warned = d.message(); });
+    await a.click("#sup-form button[type=submit]");
+    await a.waitForFunction(() => /E2E Dupli/.test(document.querySelector("#sup-form h2")?.textContent || ""));
+    must(/Yiwu Primjer Hardware/.test(warned) && /isti link/.test(warned), `upozorenje: ${warned}`);
+  });
+
   await check("Admin Emailovi", "tri sandučeta, filter, pretraga, veze na kupca i dobavljača", async () => {
     await a.goto(`${B}/china/?v=emailovi&preview=admin`);
     await a.waitForSelector(".mail-row");

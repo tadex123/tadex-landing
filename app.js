@@ -124,7 +124,7 @@ const CHINA_APPS = [
     icon: '<path d="M4 7a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><path d="M9 13h6"/>' },
   { id: "cn-upiti", title: "Upiti", note: "Svi leadovi s WhatsAppa +1 i njihov status", href: "/china/?v=upiti",
     icon: '<path d="M4 5h16v11H8l-4 4z"/><path d="M8 9h8M8 12h5"/>' },
-  { id: "cn-dobavljaci", title: "Dobavljači u Yiwuu", note: "Imenik, štand na tržnici, WeChat, računi", href: "/china/?v=dobavljaci",
+  { id: "cn-dobavljaci", title: "Dobavljači", note: "Tržnica, 1688, Alibaba, Yiwugo, WeChat – sve na jednom mjestu", href: "/china/?v=dobavljaci",
     icon: '<path d="M3 10l9-6 9 6v10H3z"/><path d="M9 20v-6h6v6"/>' },
   { id: "cn-exw", title: "EXW ponude i kalkulacija", note: "Po artiklu u case fileu: nabavna, +10 %, kontrola kvalitete", href: "/china/",
     icon: '<path d="M7 3h7l4 4v14H7z"/><path d="M14 3v4h4"/><path d="M10 12h5M10 16h5"/>' },

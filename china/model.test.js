@@ -202,3 +202,38 @@ test("Emailovi: route, mailbox filter param, day groups, links", () => {
   assert.equal(m.filterMails(list, "ningbo").length, 1);
   assert.equal(m.filterMails(list, " ").length, 2);
 });
+
+test("Dobavljači: one directory, sources, filters, duplicates, history", () => {
+  const sups = [
+    { id: "a", name_en: "Hinge Co", market: "District 2", stand: "2-1-100", wechat: "hinge", email: "", category: "Okovi, šarke", verified: true,
+      links: [{ kind: "1688", url: "https://hinge.1688.com/" }] },
+    { id: "b", name_en: "Lamp Factory", category: "Rasvjeta; Okovi", verified: false, links: [{ kind: "alibaba", url: "https://lamp.en.alibaba.com" }], email: "x@lamp.cn" },
+    { id: "c", name_cn: "义乌饰品", category: "Nakit", links: [] },
+  ];
+  assert.deepEqual(m.supplierSources(sups[0]), ["market", "1688", "wechat"]);
+  // sources of quotes count too (agent-ponude writes cn_quotes.source); sourcing@ mail = Email
+  const qsrc = m.quoteSourceMap([{ supplier_id: "c", source: "yiwugo" }, { supplier_id: "c", source: "sourcing" }, { supplier_id: "c", source: "yiwugo" }]);
+  assert.deepEqual(qsrc, { c: ["yiwugo", "sourcing"] });
+  assert.deepEqual(m.supplierSources(sups[2], qsrc.c), ["yiwugo", "email"]);
+  assert.deepEqual(m.sourceCounts(sups, qsrc), { "": 3, market: 1, 1688: 1, wechat: 1, alibaba: 1, email: 2, yiwugo: 1 });
+  assert.equal(m.filterSuppliers(sups, { source: "email" }, qsrc).length, 2);
+  assert.deepEqual(m.categoryTokens(sups), ["Nakit", "Okovi", "Rasvjeta", "šarke"]);
+  assert.deepEqual(m.filterSuppliers(sups, { cat: "okovi" }).map(s => s.id).sort(), ["a", "b"]);
+  assert.deepEqual(m.filterSuppliers(sups, { ver: "da" }).map(s => s.id), ["a"]);
+  assert.deepEqual(m.filterSuppliers(sups, { ver: "ne" }).map(s => s.id).sort(), ["b", "c"]);
+  assert.deepEqual(m.filterSuppliers(sups, { q: "lamp.en.alibaba" }).map(s => s.id), ["b"]);
+  assert.equal(m.filterSuppliers(sups, "hinge").length, 1); // old call style still works
+  assert.equal(m.normUrl("HTTPS://www.Hinge.1688.com/?spm=1#x"), "hinge.1688.com");
+  assert.equal(m.validShopUrl("javascript:alert(1)"), false);
+  assert.equal(m.validShopUrl("https://a.b/c"), true);
+  const d = m.findDuplicates({ links: [{ url: "http://hinge.1688.com" }], email: "X@lamp.cn", stand: "2-1-100 " }, sups);
+  assert.deepEqual(d.map(x => [x.supplier.id, x.why]), [["a", ["isti link", "isti štand"]], ["b", ["isti email"]]]);
+  assert.equal(m.findDuplicates({ wechat: "hinge" }, sups, "a").length, 0);
+  const h = m.supplierHistory([
+    { id: 1, conversation_id: "k1", product: "Šarke", created_at: "2026-12-01T10:00:00Z" },
+    { id: 2, conversation_id: "k1", product: "Klizači", created_at: "2026-12-05T10:00:00Z", chosen: true },
+    { id: 3, conversation_id: "k2", product: "Lampe", created_at: "2026-12-03T10:00:00Z" },
+    { id: 4, conversation_id: null, product: "x", created_at: "2026-12-04T10:00:00Z" }]);
+  assert.deepEqual(h.quotes.map(q => q.id), [2, 4, 3, 1]);
+  assert.deepEqual(h.cases.map(c => [c.conversation_id, c.products, c.chosen]), [["k1", ["Klizači", "Šarke"], true], ["k2", ["Lampe"], false]]);
+});

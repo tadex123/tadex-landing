@@ -524,59 +524,107 @@ function mailRow(m) {
   </li>`;
 }
 
-// ---------- Dobavljači (Yiwu) ----------
-const supState = { q: "" };
+// ---------- Dobavljači: one directory for every source ----------
+const supState = { q: "", source: "", cat: "", ver: "" };
 const SUP_FIELDS = [
   ["name_en", "Naziv (EN)", 200], ["name_cn", "Naziv (中文)", 200], ["uscc", "USCC kod (统一社会信用代码)", 18],
-  ["market", "Tržnica", 200], ["stand", "Štand", 100], ["category", "Roba", 200],
-  ["contact_name", "Kontakt osoba", 120], ["phone", "Telefon", 60], ["wechat", "WeChat", 120], ["email", "Email", 200],
+  ["category", "Roba (odvoji zarezom)", 200], ["contact_name", "Kontakt osoba", 120], ["phone", "Telefon", 60],
 ];
+const MARKET_FIELDS = [["market", "Hala / distrikt", 200], ["stand", "Štand", 100], ["entrance", "Ulaz", 60]];
+const REACH_FIELDS = [["wechat", "WeChat", 120], ["email", "Email", 200]];
 const BANK_FIELDS = [["bank_holder", "Vlasnik računa", 200], ["bank_name", "Banka", 200], ["bank_account", "Broj računa", 80], ["bank_swift", "SWIFT", 20]];
+const srcChips = ids => ids.length ? `<span class="srcs">${ids.map(id => `<span class="src s-${esc(id)}">${esc(model.sourceLabel(id))}</span>`).join("")}</span>` : "";
+const verBadge = s => s.verified ? `<span class="ver" title="Provjeren dobavljač">${icon("ok")}Provjeren</span>` : "";
 async function renderSuppliers(route) {
   const [list, qrows] = await Promise.all([suppliers(true), store.countQuotesBySupplier()]);
   const qn = qrows.reduce((m, r) => (m[r.supplier_id] = (m[r.supplier_id] || 0) + 1, m), {});
+  const qsrc = model.quoteSourceMap(qrows);
+  const cats = model.categoryTokens(list);
+  if (supState.cat && !cats.some(c => c.toLowerCase() === supState.cat.toLowerCase())) supState.cat = "";
   const pending = list.filter(x => x.bank_status === "pending");
   const isNew = new URLSearchParams(location.search).get("novi") === "1";
   const sel = route.id ? list.find(x => x.id === route.id) || null : null;
   app.innerHTML = `
     <div class="head">
-      <div><h1>Dobavljači u Yiwuu</h1><p class="sub">Imenik prodavača: firma, štand na tržnici, kontakt i bankovni račun. Novi ili promijenjen račun čeka tvoje odobrenje prije bilo kakve uplate.</p></div>
+      <div><h1>Dobavljači</h1><p class="sub">Tržnica, 1688, Alibaba, Yiwugo, WeChat – sve na jednom mjestu. Jedan dobavljač, jedan red, svi njegovi izvori. Novi ili promijenjen bankovni račun čeka tvoje odobrenje prije bilo kakve uplate.</p></div>
       <a class="btn" id="sup-new" href="${esc(withPreview("/china/?v=dobavljaci&novi=1"))}">${icon("plus")} Novi dobavljač</a>
     </div>
     ${pending.length ? `<p class="alert" role="alert">${icon("warn")} <b>${pending.length} ${pending.length === 1 ? "račun čeka" : "računa čeka"} odobrenje.</b> Ne plaćaj na taj račun dok ga ne provjeriš i odobriš.</p>` : ""}
     <div class="sup-wrap${sel || isNew ? " has-id" : ""}">
       <div class="sup-list">
-        <label class="search">${icon("search")}<input id="sq" type="search" placeholder="Naziv, štand, USCC, WeChat, roba" value="${esc(supState.q)}" aria-label="Pretraga dobavljača"></label>
+        <nav class="src-filter" id="src-filter" aria-label="Izvor"></nav>
+        <div class="sup-tools">
+          <label class="search">${icon("search")}<input id="sq" type="search" placeholder="Naziv, štand, link, WeChat, roba" value="${esc(supState.q)}" aria-label="Pretraga dobavljača"></label>
+          <select id="scat" aria-label="Roba"><option value="">Sva roba</option>${cats.map(c => `<option${c.toLowerCase() === supState.cat.toLowerCase() ? " selected" : ""}>${esc(c)}</option>`).join("")}</select>
+          <select id="sver" aria-label="Provjera"><option value="">Svi</option><option value="da"${supState.ver === "da" ? " selected" : ""}>Provjereni</option><option value="ne"${supState.ver === "ne" ? " selected" : ""}>Neprovjereni</option></select>
+        </div>
+        <p class="sup-count" id="sup-count" aria-live="polite"></p>
         <ol id="sup-rows" class="sup-rows"></ol>
       </div>
       <section class="sup-edit" id="sup-edit">${sel || isNew ? "" : '<div class="d-empty"><p>Izaberi dobavljača ili dodaj novog.</p></div>'}</section>
     </div>`;
   const draw = () => {
-    $("#sup-rows").innerHTML = model.filterSuppliers(list, supState.q).map(x => `
+    const counts = model.sourceCounts(list, qsrc);
+    $("#src-filter").innerHTML = [{ id: "", label: "Svi" }, ...model.SUPPLIER_SOURCES].filter(x => !x.id || counts[x.id] || supState.source === x.id)
+      .map(x => `<button type="button" data-src="${esc(x.id)}" aria-pressed="${supState.source === x.id}">${esc(x.label)}<b>${counts[x.id] || 0}</b></button>`).join("");
+    const rows = model.filterSuppliers(list, supState, qsrc);
+    $("#sup-count").textContent = rows.length === list.length ? `${list.length} dobavljača` : `${rows.length} od ${list.length} dobavljača`;
+    $("#sup-rows").innerHTML = rows.map(x => `
       <li><a class="sup-item${sel && sel.id === x.id ? " on" : ""}" ${linkAttrs("dobavljaci", x.id)}>
-        <span class="q-top"><strong>${esc(x.name_en || x.name_cn)}</strong>${bankBadge(x)}</span>
+        <span class="q-top"><strong>${esc(x.name_en || x.name_cn)}</strong>${x.bank_status === "none" ? verBadge(x) : bankBadge(x)}</span>
         ${x.name_en && x.name_cn ? `<span class="cn">${esc(x.name_cn)}</span>` : ""}
-        <span class="q-meta">${esc([x.stand, x.category].filter(Boolean).join(" · ") || "—")}<span>${qn[x.id] || 0} ${(qn[x.id] || 0) === 1 ? "ponuda" : "ponuda"}</span></span>
-      </a></li>`).join("") || `<li class="q-empty">${list.length ? "Ništa ne odgovara pretrazi." : "Još nema dobavljača. Dodaj prvog."}</li>`;
+        ${srcChips(model.supplierSources(x, qsrc[x.id]))}
+        <span class="q-meta">${esc([model.SUPPLIER_TYPE[x.supplier_type], x.stand, x.category].filter(Boolean).join(" · ") || "—")}<span>${qn[x.id] || 0} ${(qn[x.id] || 0) === 1 ? "ponuda" : "ponuda"}</span></span>
+      </a></li>`).join("") || `<li class="q-empty">${list.length ? "Ništa ne odgovara filteru." : "Još nema dobavljača. Dodaj prvog."}</li>`;
   };
   draw();
+  $("#src-filter").addEventListener("click", e => { const b = e.target.closest("[data-src]"); if (!b) return; supState.source = b.dataset.src; draw(); });
   $("#sq").addEventListener("input", e => { supState.q = e.target.value; draw(); });
+  $("#scat").addEventListener("change", e => { supState.cat = e.target.value; draw(); });
+  $("#sver").addEventListener("change", e => { supState.ver = e.target.value; draw(); });
   $("#sup-new").addEventListener("click", e => { e.preventDefault(); history.pushState(null, "", e.currentTarget.getAttribute("href")); render(); });
-  if (sel || isNew) await renderSupplierEditor(sel);
+  if (sel || isNew) await renderSupplierEditor(sel, list, qsrc[sel ? sel.id : ""] || []);
 }
 
-async function renderSupplierEditor(sup) {
+const linkRow = (l = {}) => `<li class="lk">
+  <label>Izvor<select name="lk_kind">${model.LINK_KINDS.map(k => `<option value="${k}"${(l.kind || "1688") === k ? " selected" : ""}>${esc(model.sourceLabel(k))}</option>`).join("")}</select></label>
+  <label class="w2">Link na radnju / profil<input name="lk_url" type="url" inputmode="url" maxlength="500" placeholder="https://" value="${esc(l.url || "")}" spellcheck="false"></label>
+  <label>Naziv radnje<input name="lk_name" maxlength="200" value="${esc(l.name || "")}"></label>
+  <label>Tip<select name="lk_type"><option value="">—</option><option value="tvornica"${l.type === "tvornica" ? " selected" : ""}>Tvornica</option><option value="trgovac"${l.type === "trgovac" ? " selected" : ""}>Trgovac</option></select></label>
+  <label>Ocjena<input name="lk_rating" maxlength="40" value="${esc(l.rating || "")}" placeholder="npr. 4.8"></label>
+  <label>Godina na platformi<input name="lk_years" type="number" min="0" max="100" inputmode="numeric" value="${l.years ?? ""}"></label>
+  <button type="button" class="lk-del" aria-label="Ukloni izvor">${icon("x")}</button>
+</li>`;
+
+async function renderSupplierEditor(sup, list = [], quoteSources = []) {
   const box = $("#sup-edit");
-  const log = sup ? await store.supplierLog(sup.id) : [];
+  const [log, quotes] = sup ? await Promise.all([store.supplierLog(sup.id), store.supplierQuotes(sup.id).catch(() => [])]) : [[], []];
+  const hist = model.supplierHistory(quotes);
+  // Client names for "Predmeti"; the dossier list still shows if the inbox cannot load.
+  const rows = hist.cases.length ? await load().then(c => c.rows).catch(() => []) : [];
+  const clients = new Map(rows.map(r => [r.conversation_id, r.name]));
   const v = k => esc(sup ? sup[k] ?? "" : "");
   const prev = sup && sup.bank_prev;
   box.innerHTML = `
     <a class="d-back" ${linkAttrs("dobavljaci")}>${icon("back")} Svi dobavljači</a>
     <form id="sup-form" class="sup-form" autocomplete="off" novalidate>
       <h2>${sup ? esc(model.supplierName(sup)) : "Novi dobavljač"}</h2>
-      <fieldset><legend>Firma i štand</legend>
-        ${SUP_FIELDS.map(([k, label, max]) => `<label class="${k === "market" || k === "category" ? "w2" : ""}">${esc(label)}<input name="${k}" maxlength="${max}" value="${v(k)}"${k === "uscc" ? ' spellcheck="false" autocapitalize="characters"' : ""}></label>`).join("")}
+      ${sup ? `<div class="sup-head">${srcChips(model.supplierSources(sup, quoteSources))}${verBadge(sup)}</div>` : ""}
+      <fieldset><legend>Firma</legend>
+        ${SUP_FIELDS.map(([k, label, max]) => `<label class="${k === "category" ? "w2" : ""}">${esc(label)}<input name="${k}" maxlength="${max}" value="${v(k)}"${k === "uscc" ? ' spellcheck="false" autocapitalize="characters"' : ""}></label>`).join("")}
+        <label>Tip<select name="supplier_type"><option value="">Ne znam</option>${Object.entries(model.SUPPLIER_TYPE).map(([k, l]) => `<option value="${k}"${sup && sup.supplier_type === k ? " selected" : ""}>${l}</option>`).join("")}</select></label>
+        <label class="chk"><input type="checkbox" name="verified"${sup && sup.verified ? " checked" : ""}> Provjeren dobavljač <small>licence, firma, uzorak ili posjeta</small></label>
         <label class="w2">Napomena<textarea name="note" rows="2" maxlength="3000">${v("note")}</textarea></label>
+      </fieldset>
+      <fieldset><legend>Yiwu tržnica</legend>
+        ${MARKET_FIELDS.map(([k, label, max]) => `<label class="${k === "market" ? "w2" : ""}">${esc(label)}<input name="${k}" maxlength="${max}" value="${v(k)}"></label>`).join("")}
+      </fieldset>
+      <fieldset><legend>WeChat i email</legend>
+        ${REACH_FIELDS.map(([k, label, max]) => `<label>${esc(label)}<input name="${k}" maxlength="${max}" value="${v(k)}"${k === "email" ? ' type="email" spellcheck="false"' : ' spellcheck="false"'}></label>`).join("")}
+      </fieldset>
+      <fieldset class="links-set"><legend>Online radnje <small>1688, Alibaba, Yiwugo, Made-in-China</small></legend>
+        <ol class="lks" id="lks">${(sup && Array.isArray(sup.links) ? sup.links : []).map(linkRow).join("")}</ol>
+        <button type="button" class="btn ghost" id="lk-add">${icon("plus")} Dodaj radnju</button>
       </fieldset>
       <fieldset class="bankset b-${esc(sup ? sup.bank_status : "none")}"><legend>Bankovni račun ${sup ? bankBadge(sup) : ""}</legend>
         ${sup && sup.bank_status === "pending" ? `<div class="bank-warn" role="alert">${icon("warn")}<div><b>${prev ? "Račun je promijenjen." : "Novi račun."} Ne plaćaj dok ga ne odobriš.</b>
@@ -589,17 +637,38 @@ async function renderSupplierEditor(sup) {
       </fieldset>
       <div class="sup-actions"><button class="btn" type="submit">${sup ? "Spremi izmjene" : "Dodaj dobavljača"}</button></div>
     </form>
-    ${sup ? `<section class="d-sec"><h3><span>·</span>Dnevnik dobavljača</h3>
+    ${sup ? `<section class="d-sec"><h3><span>·</span>Zadnje ponude</h3>
+      ${hist.quotes.length ? `<table class="sq-table"><thead><tr><th>Artikal</th><th>Cijena EXW</th><th>Status</th><th>Izvor</th><th>Datum</th></tr></thead><tbody>
+        ${hist.quotes.slice(0, 12).map(q => { const c = model.confidence(q); return `<tr class="${q.chosen ? "on" : ""}">
+          <td data-k="Artikal">${q.conversation_id ? `<a ${linkAttrs("case", q.conversation_id)}>${esc(q.product || "Artikal")}</a>` : esc(q.product || "—")}${q.product_url ? ` <a class="q-url" href="${esc(q.product_url)}" target="_blank" rel="noopener noreferrer">proizvod ↗</a>` : ""}</td>
+          <td data-k="Cijena" class="num">${esc(model.fmtPrice(q.price, q.currency))}${q.unit ? `<span class="muted"> / ${esc(q.unit)}</span>` : ""}${q.moq ? `<span class="muted"> · MOQ ${esc(q.moq)}</span>` : ""}</td>
+          <td data-k="Status">${c ? `<span class="conf c-${c}">${c === "potvrdeno" ? "POTVRĐENO" : "OKVIRNO"}</span>` : '<span class="muted">—</span>'}${q.chosen ? ' <span class="conf c-potvrdeno">izabrana</span>' : ""}</td>
+          <td data-k="Izvor">${esc(model.sourceLabel({ sourcing: "email" }[q.source] || q.source) || "—")}</td>
+          <td data-k="Datum"><time datetime="${esc(q.created_at)}">${esc(model.fmtBoth(q.created_at))}</time></td></tr>`; }).join("")}
+      </tbody></table>` : '<p class="muted">Još nema ponuda od ovog dobavljača.</p>'}</section>
+    <section class="d-sec"><h3><span>·</span>Predmeti</h3>
+      ${hist.cases.length ? `<ul class="sup-cases">${hist.cases.map(c => `<li><a ${linkAttrs("case", c.conversation_id)}><strong>${esc(clients.get(c.conversation_id) || "Predmet kupca")}</strong>${c.chosen ? ' <span class="conf c-potvrdeno">izabran</span>' : ""}<span>${esc(c.products.join(", ") || "—")}</span></a></li>`).join("")}</ul>` : '<p class="muted">Dobavljač se još ne pojavljuje ni u jednom predmetu.</p>'}</section>
+    <section class="d-sec"><h3><span>·</span>Dnevnik dobavljača</h3>
       <ol class="log">${log.map(e => `<li><time datetime="${esc(e.at)}">${esc(model.fmtBoth(e.at))}</time><span class="log-who">${esc(model.actorLabel(e.actor_email))}</span><p>${esc(model.describeLog(e))}</p></li>`).join("") || "<li><p>Nema zapisa.</p></li>"}</ol></section>` : ""}`;
   if (!matchMedia("(min-width: 980px)").matches) window.scrollTo(0, 0);
 
   $("#sup-form").addEventListener("submit", async e => {
     e.preventDefault();
     const f = e.target, row = {};
-    for (const [k] of [...SUP_FIELDS, ...BANK_FIELDS, ["note"]]) row[k] = f.elements[k].value.trim();
+    for (const [k] of [...SUP_FIELDS, ...MARKET_FIELDS, ...REACH_FIELDS, ...BANK_FIELDS, ["note"], ["supplier_type"]]) row[k] = f.elements[k].value.trim();
     row.uscc = row.uscc.toUpperCase().replace(/\s/g, "") || null;
+    row.verified = f.elements.verified.checked;
+    row.links = $$("#lks .lk").map(li => {
+      const g = n => li.querySelector(`[name="${n}"]`).value.trim();
+      const y = g("lk_years");
+      return { kind: g("lk_kind"), url: g("lk_url"), name: g("lk_name"), type: g("lk_type"), rating: g("lk_rating"), years: y === "" ? null : Math.max(0, Math.min(100, Math.round(Number(y)) || 0)) };
+    }).filter(l => l.url || l.name);
+    const badUrl = row.links.find(l => !model.validShopUrl(l.url));
+    if (badUrl) { toast("Link radnje mora počinjati s https://", true); return; }
     if (!row.name_en && !row.name_cn) { toast("Upiši naziv firme (EN ili kineski).", true); f.elements.name_en.focus(); return; }
     if (!model.validUscc(row.uscc)) { toast("USCC kod ima 18 znakova (brojevi i velika slova bez I, O, S, V, Z).", true); f.elements.uscc.focus(); return; }
+    const dups = model.findDuplicates(row, list, sup ? sup.id : null);
+    if (dups.length && !confirm(`Možda već postoji:\n${dups.map(d => `• ${model.supplierName(d.supplier)} (${d.why.join(", ")})`).join("\n")}\n\nAko je isti dobavljač, otkaži i dodaj izvor postojećem. Ipak spremiti kao novog?`)) return;
     const bankChanged = sup ? BANK_FIELDS.some(([k]) => (sup[k] || "") !== row[k]) : BANK_FIELDS.some(([k]) => row[k]);
     if (sup && bankChanged && sup.bank_status === "approved" &&
         !confirm("Mijenjaš ODOBREN bankovni račun. Novi račun će čekati tvoje odobrenje i do tada se na njega ne plaća. Nastaviti?")) return;
@@ -610,6 +679,11 @@ async function renderSupplierEditor(sup) {
       suppliersCache = null; go({ view: "dobavljaci", id: saved.id });
     } catch (error) { toast(dbMessage(error), true); if (b) b.disabled = false; }
   });
+  $("#lk-add").addEventListener("click", () => {
+    if ($$("#lks .lk").length >= 12) { toast("Najviše 12 radnji po dobavljaču.", true); return; }
+    $("#lks").insertAdjacentHTML("beforeend", linkRow()); $("#lks .lk:last-child [name=lk_url]").focus();
+  });
+  $("#lks").addEventListener("click", e => { const b = e.target.closest(".lk-del"); if (b) b.closest(".lk").remove(); });
   $("#approve")?.addEventListener("click", async e => {
     const acct = [sup.bank_holder, sup.bank_account].filter(Boolean).join(", ");
     if (!confirm(`Odobriti račun ${acct}? Potvrdi samo ako si ga provjerio direktno s prodavačem.`)) return;

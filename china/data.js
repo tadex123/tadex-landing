@@ -65,7 +65,13 @@ function real() {
     async approveBank(id) { return must(await (await db()).rpc("cn_approve_bank", { p_id: id })); },
     async supplierLog(id) { return must(await (await db()).from("cn_log").select("*").eq("entity", "cn_suppliers").eq("entity_id", id).order("at", { ascending: false }).limit(100)); },
     async listQuotes(caseId) { return must(await (await db()).from("cn_quotes").select("*").eq("case_id", caseId).order("created_at")); },
-    async countQuotesBySupplier() { return must(await (await db()).from("cn_quotes").select("supplier_id").limit(20000)); },
+    async countQuotesBySupplier() { return must(await (await db()).from("cn_quotes").select("supplier_id, source").limit(20000)); },
+    async supplierQuotes(id) {
+      const rows = must(await (await db()).from("cn_quotes")
+        .select("id, price, currency, moq, note, chosen, source, product_url, created_at, cn_case_items(product, unit), cn_cases(conversation_id)")
+        .eq("supplier_id", id).order("created_at", { ascending: false }).limit(60));
+      return rows.map(({ cn_case_items: it, cn_cases: c, ...q }) => ({ ...q, product: it ? it.product : "", unit: it ? it.unit : "", conversation_id: c ? c.conversation_id : null }));
+    },
     async addQuote(row) { return must(await (await db()).from("cn_quotes").insert(row).select().single()); },
     async deleteQuote(id) { must(await (await db()).from("cn_quotes").delete().eq("id", id).select("id")); },
     async chooseQuote(itemId, quoteId) {
@@ -153,12 +159,24 @@ function demo() {
     { id: "demo-sup-1", name_cn: "义乌市示例五金商行", name_en: "Yiwu Primjer Hardware", uscc: "91330782MA2DEM001X", market: "Yiwu International Trade City, District 2", stand: "2-1-10001",
       category: "Okovi, šarke, klizači", contact_name: "Ms. Demo", phone: "+86 138 0000 0001", wechat: "demo_hardware", email: "sales@yiwu-primjer.example", note: "Izmišljen dobavljač za demo.",
       bank_holder: "Yiwu Primjer Hardware", bank_name: "Demo Bank Yiwu", bank_account: "6222 0000 0000 1111", bank_swift: "DEMOCNBJ", bank_status: "approved", bank_prev: null,
-      bank_approved_at: iso(300), bank_approved_by: "admin@example.com", created_at: iso(400) },
+      bank_approved_at: iso(300), bank_approved_by: "admin@example.com", created_at: iso(400),
+      entrance: "Ulaz 3", supplier_type: "trgovac", verified: true,
+      links: [{ kind: "1688", url: "https://shop-primjer.1688.com", name: "义乌示例五金 1688 店", type: "trgovac", rating: "4.7", years: 6 }] },
     { id: "demo-sup-2", name_cn: "义乌市样品塑料厂", name_en: "Yiwu Uzorak Plastics", uscc: null, market: "Yiwu International Trade City, District 2", stand: "2-3-20002",
       category: "Okovi", contact_name: "Mr. Test", phone: "", wechat: "demo_plastics", email: "", note: "",
       bank_holder: "Yiwu Uzorak Plastics", bank_name: "Demo Bank", bank_account: "6222 0000 0000 2222", bank_swift: "", bank_status: "pending",
       bank_prev: { bank_holder: "Yiwu Uzorak Plastics", bank_name: "Demo Bank", bank_account: "6222 0000 0000 9999", bank_swift: "", approved_at: iso(200), approved_by: "admin@example.com" },
-      bank_approved_at: null, bank_approved_by: null, created_at: iso(350) },
+      bank_approved_at: null, bank_approved_by: null, created_at: iso(350), entrance: "", supplier_type: "tvornica", verified: false, links: [] },
+    { id: "demo-sup-3", name_cn: "宁波样例灯饰有限公司", name_en: "Lumen Demo Factory", uscc: null, market: "", stand: "", entrance: "",
+      category: "Rasvjeta; Svjetleći kamenčići", contact_name: "Ms. Lumen", phone: "", wechat: "", email: "export@lumen-demo.example", note: "Izmišljena tvornica za demo.",
+      bank_holder: "", bank_name: "", bank_account: "", bank_swift: "", bank_status: "none", bank_prev: null, bank_approved_at: null, bank_approved_by: null, created_at: iso(120),
+      supplier_type: "tvornica", verified: false,
+      links: [{ kind: "alibaba", url: "https://lumen-demo.en.alibaba.example", name: "Lumen Demo Factory", type: "tvornica", rating: "4.9", years: 11 },
+        { kind: "made_in_china", url: "https://lumen-demo.made-in-china.example", name: "", type: "tvornica", rating: "", years: null }] },
+    { id: "demo-sup-4", name_cn: "义乌样本饰品店", name_en: "Yiwu Demo Accessories", uscc: null, market: "", stand: "", entrance: "",
+      category: "Nakit", contact_name: "", phone: "", wechat: "demo_jewel", email: "", note: "",
+      bank_holder: "", bank_name: "", bank_account: "", bank_swift: "", bank_status: "none", bank_prev: null, bank_approved_at: null, bank_approved_by: null, created_at: iso(60),
+      supplier_type: "trgovac", verified: false, links: [{ kind: "yiwugo", url: "https://www.yiwugo.example/shop/demo", name: "Demo Accessories", type: "trgovac", rating: "", years: 3 }] },
   ] };
   const uid = () => crypto.randomUUID();
   function log(entity, action, row, detail) {
@@ -225,7 +243,8 @@ function demo() {
       const bankKeys = ["bank_holder", "bank_name", "bank_account", "bank_swift"];
       const hasBank = r => bankKeys.some(k => r[k]);
       if (!id) {
-        const s = { id: uid(), name_cn: "", name_en: "", uscc: null, market: "", stand: "", category: "", contact_name: "", phone: "", wechat: "", email: "", note: "",
+        const s = { id: uid(), name_cn: "", name_en: "", uscc: null, market: "", stand: "", entrance: "", category: "", contact_name: "", phone: "", wechat: "", email: "", note: "",
+          links: [], supplier_type: "", verified: false,
           bank_holder: "", bank_name: "", bank_account: "", bank_swift: "", ...row, bank_prev: null, bank_approved_at: null, bank_approved_by: null, created_at: new Date().toISOString() };
         s.bank_status = hasBank(s) ? "pending" : "none";
         state.suppliers.push(s); log("cn_suppliers", "insert", { ...s, case_id: null }, { name_en: s.name_en, name_cn: s.name_cn }); return structuredClone(s);
@@ -251,7 +270,13 @@ function demo() {
     },
     async supplierLog(id) { return structuredClone(state.log.filter(e => e.entity === "cn_suppliers" && e.entity_id === id)).reverse(); },
     async listQuotes(caseId) { return structuredClone(state.quotes.filter(q => q.case_id === caseId)); },
-    async countQuotesBySupplier() { return state.quotes.map(q => ({ supplier_id: q.supplier_id })); },
+    async countQuotesBySupplier() { return state.quotes.map(q => ({ supplier_id: q.supplier_id, source: q.source })); },
+    async supplierQuotes(id) {
+      return structuredClone(state.quotes.filter(q => q.supplier_id === id).map(q => {
+        const it = state.items.find(i => i.id === q.item_id), c = state.cases.find(x => x.id === q.case_id);
+        return { ...q, product: it ? it.product : "", unit: it ? it.unit : "", conversation_id: c ? c.conversation_id : null };
+      })).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
+    },
     async addQuote(row) {
       if (row.chosen && state.quotes.some(q => q.item_id === row.item_id && q.chosen)) throw new Error("duplicate key");
       const q = { id: uid(), currency: "CNY", moq: null, pcs_per_carton: null, carton_dims: "", carton_kg: null, lead_days: null, valid_until: null, fapiao: false, source: "market", note: "", chosen: false, ...row, created_at: new Date().toISOString() };

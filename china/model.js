@@ -329,8 +329,8 @@ export const supplierName = s => (s ? [s.name_en, s.name_cn].filter(Boolean).joi
 export const BANK = { none: "Nema računa", pending: "Račun čeka odobrenje", approved: "Račun odobren" };
 /** 统一社会信用代码: 18 characters, no I, O, S, V, Z. Empty is allowed. */
 export const validUscc = v => !v || /^[0-9A-HJ-NP-RTUW-Y]{18}$/.test(v);
-export const SOURCES = [["market", "Tržnica (štand)"], ["yiwugo", "Yiwugo"], ["1688", "1688"], ["alibaba", "Alibaba"], ["wechat", "WeChat"],
-  ["email", "Email"], ["sourcing", "sourcing@ mail"], ["other", "Drugo"]];
+export const SOURCES = [["market", "Tržnica (štand)"], ["yiwugo", "Yiwugo"], ["1688", "1688"], ["alibaba", "Alibaba"], ["made_in_china", "Made-in-China"],
+  ["wechat", "WeChat"], ["email", "Email"], ["sourcing", "sourcing@ mail"], ["other", "Drugo"]];
 /** The quote agent (agent-ponude) writes POTVRĐENO or OKVIRNO in the note. */
 export function confidence(q) {
   const n = String(q && q.note || "");
@@ -351,9 +351,89 @@ export function fmtPrice(n, currency) {
   return currency === "USD" ? "$" + v : "¥" + v;
 }
 
-export function filterSuppliers(list, q = "") {
-  const n = q.trim().toLowerCase();
-  return list.filter(s => !n || [s.name_cn, s.name_en, s.uscc, s.market, s.stand, s.category, s.contact_name, s.wechat, s.phone]
-    .some(v => String(v || "").toLowerCase().includes(n)))
+// ---------- Dobavljači: one directory for every source ----------
+/** Where a supplier can be found. Market, WeChat and email live in their own columns; online shops in `links`. */
+export const SUPPLIER_SOURCES = [
+  { id: "market", label: "Yiwu tržnica" }, { id: "1688", label: "1688.com" }, { id: "alibaba", label: "Alibaba" },
+  { id: "yiwugo", label: "Yiwugo" }, { id: "made_in_china", label: "Made-in-China" }, { id: "wechat", label: "WeChat" },
+  { id: "email", label: "Email" }, { id: "other", label: "Ostalo" },
+];
+export const LINK_KINDS = ["1688", "alibaba", "yiwugo", "made_in_china", "other"];
+export const sourceLabel = id => (SUPPLIER_SOURCES.find(x => x.id === id) || { label: id || "" }).label;
+export const SUPPLIER_TYPE = { tvornica: "Tvornica", trgovac: "Trgovac" };
+const QUOTE_TO_SOURCE = { market: "market", yiwugo: "yiwugo", 1688: "1688", alibaba: "alibaba", made_in_china: "made_in_china", wechat: "wechat", email: "email", sourcing: "email", other: "other" };
+
+/** All sources of one supplier, in directory order: its own fields plus the sources of its quotes. */
+export function supplierSources(s, quoteSources = []) {
+  const set = new Set();
+  if (!s) return [];
+  if (s.market || s.stand || s.entrance) set.add("market");
+  for (const l of Array.isArray(s.links) ? s.links : []) if (l && l.kind) set.add(l.kind);
+  if (s.wechat) set.add("wechat");
+  if (s.email) set.add("email");
+  for (const q of quoteSources) if (QUOTE_TO_SOURCE[q]) set.add(QUOTE_TO_SOURCE[q]);
+  return SUPPLIER_SOURCES.map(x => x.id).filter(id => set.has(id));
+}
+/** supplier_id → [quote source, …] from rows { supplier_id, source }. */
+export function quoteSourceMap(rows = []) {
+  const m = {};
+  for (const r of rows) (m[r.supplier_id] = m[r.supplier_id] || new Set()).add(r.source);
+  return Object.fromEntries(Object.entries(m).map(([k, v]) => [k, [...v]]));
+}
+/** Goods categories as typed ("Okovi, šarke; klizači") → distinct tokens for the filter. */
+export function categoryTokens(list = []) {
+  const seen = new Map();
+  for (const s of list) for (const t of String(s.category || "").split(/[,;/]+/)) {
+    const v = t.trim(); if (v && !seen.has(v.toLowerCase())) seen.set(v.toLowerCase(), v);
+  }
+  return [...seen.values()].sort((a, b) => a.localeCompare(b, "bs"));
+}
+export function sourceCounts(list = [], qsrc = {}) {
+  const c = { "": list.length };
+  for (const s of list) for (const id of supplierSources(s, qsrc[s.id])) c[id] = (c[id] || 0) + 1;
+  return c;
+}
+export function filterSuppliers(list, f = "", qsrc = {}) {
+  const { q = "", source = "", cat = "", ver = "" } = typeof f === "string" ? { q: f } : f;
+  const n = q.trim().toLowerCase(), c = cat.trim().toLowerCase();
+  return list.filter(s =>
+      (!n || [s.name_cn, s.name_en, s.uscc, s.market, s.stand, s.entrance, s.category, s.contact_name, s.wechat, s.phone, s.email,
+        ...(Array.isArray(s.links) ? s.links.flatMap(l => [l.url, l.name]) : [])].some(v => String(v || "").toLowerCase().includes(n)))
+      && (!source || supplierSources(s, qsrc[s.id]).includes(source))
+      && (!c || String(s.category || "").split(/[,;/]+/).some(t => t.trim().toLowerCase() === c))
+      && (!ver || (ver === "da") === !!s.verified))
     .sort((a, b) => (a.bank_status === "pending" ? -1 : 0) - (b.bank_status === "pending" ? -1 : 0) || supplierName(a).localeCompare(supplierName(b)));
+}
+/** Shop URLs compare without scheme, www, query and trailing slash. */
+export function normUrl(u) {
+  const v = String(u || "").trim().toLowerCase();
+  if (!v) return "";
+  return v.replace(/^https?:\/\//, "").replace(/^www\.|^m\./, "").replace(/[?#].*$/, "").replace(/\/+$/, "");
+}
+export const validShopUrl = u => !u || /^https?:\/\/[^\s]+$/i.test(String(u).trim());
+/** Other suppliers that look like the same one (same shop link, email, WeChat or stand), so it is not entered twice. */
+export function findDuplicates(row, list = [], selfId = null) {
+  const urls = new Set((row.links || []).map(l => normUrl(l.url)).filter(Boolean));
+  const em = String(row.email || "").trim().toLowerCase(), wc = String(row.wechat || "").trim().toLowerCase();
+  const st = String(row.stand || "").replace(/\s/g, "").toLowerCase();
+  const out = [];
+  for (const s of list) {
+    if (s.id === selfId) continue;
+    const why = [];
+    if ((s.links || []).some(l => urls.has(normUrl(l.url)))) why.push("isti link");
+    if (em && String(s.email || "").trim().toLowerCase() === em) why.push("isti email");
+    if (wc && String(s.wechat || "").trim().toLowerCase() === wc) why.push("isti WeChat");
+    if (st && String(s.stand || "").replace(/\s/g, "").toLowerCase() === st) why.push("isti štand");
+    if (why.length) out.push({ supplier: s, why });
+  }
+  return out;
+}
+/** Newest first; cases (dossiers) where the supplier appears, once each. */
+export function supplierHistory(quotes = []) {
+  const sorted = [...quotes].sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
+  const cases = new Map();
+  for (const q of sorted) if (q.conversation_id && !cases.has(q.conversation_id))
+    cases.set(q.conversation_id, { conversation_id: q.conversation_id, products: new Set(), at: q.created_at, chosen: false });
+  for (const q of sorted) { const c = cases.get(q.conversation_id); if (c) { if (q.product) c.products.add(q.product); c.chosen = c.chosen || !!q.chosen; } }
+  return { quotes: sorted, cases: [...cases.values()].map(c => ({ ...c, products: [...c.products] })) };
 }

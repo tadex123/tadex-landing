@@ -282,7 +282,7 @@ textarea{resize:vertical;min-height:84px;line-height:1.5}
 
 /* ---------- responsive ---------- */
 @media (max-width:979px){
-  .desk{grid-template-columns:1fr}
+  .desk{grid-template-columns:minmax(0,1fr)}
   .queue{position:static;max-height:none}
   .desk.has-id .queue{display:none}
   .desk:not(.has-id) .dossier{display:none}
@@ -538,3 +538,23 @@ textarea{resize:vertical;min-height:84px;line-height:1.5}
   .need-box{grid-template-columns:1fr}
   .need-box .btn{width:100%}
 }
+
+/* Ručni upiti (10.12.): case without WhatsApp; quiet amber "document" mark, same flag and comment as every case */
+.seg-4 a.t-manual{grid-column:1 / -1}
+.seg a.t-manual[aria-selected="true"] b{background:var(--warn);color:#fff}
+.q-manual{display:inline-flex;align-items:center;gap:5px;font-weight:650;color:var(--warn)}
+.q-manual svg,.d-k svg,.manual-chip svg,.new-manual summary svg{width:13px;height:13px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linejoin:round;stroke-linecap:round;vertical-align:-2px}
+.ch-rucni{background:var(--warn-l);color:var(--warn)}
+.react-chip.manual-chip[aria-current="true"]{background:var(--warn-l);border-color:var(--warn)}
+.summary.pre{white-space:pre-line}
+.new-manual{margin:12px 0 0;border:1px solid var(--line-2);border-radius:12px;background:#fff}
+.new-manual summary{display:flex;align-items:center;gap:6px;padding:10px 14px;font-weight:700;font-size:.88rem;color:var(--ink-2);cursor:pointer;list-style:none;min-height:44px}
+.new-manual summary::-webkit-details-marker{display:none}
+.new-manual[open] summary{border-bottom:1px solid var(--line-2)}
+.new-manual form{display:flex;flex-direction:column;gap:10px;padding:12px 14px 14px}
+.new-manual label{display:flex;flex-direction:column;gap:4px;font-size:.8rem;font-weight:700;color:var(--ink-2)}
+.new-manual label small{font-weight:500;color:var(--ink-3)}
+.new-manual :is(input,textarea){font-size:16px;font-weight:500;padding:9px 11px;border:1px solid var(--line-2);border-radius:9px;background:#fff;color:var(--ink);resize:vertical}
+.new-manual :is(input,textarea):focus{outline:2px solid var(--blue);outline-offset:1px;border-color:transparent}
+.new-manual .btn{align-self:flex-start}
+.queue,.q-list,.q-item{min-width:0}

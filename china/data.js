@@ -19,6 +19,9 @@ export function cleanLead(row) {
   return row;
 }
 
+/** Where a quote's case opens in the Hub: the WhatsApp conversation, or "r:<case id>" for a manual inquiry. */
+const dossierOf = c => (!c ? null : c.conversation_id || (c.kind === "rucni" ? "r:" + c.id : null));
+
 function real() {
   const db = () => hubDb();
   const must = ({ data, error }) => { if (error) throw error; return data; };
@@ -66,6 +69,15 @@ function real() {
       return must(await (await db()).from("cn_cases").insert({ conversation_id: conversationId }).select().single());
     },
     async updateCase(id, changes) { return must(await (await db()).from("cn_cases").update(changes).eq("id", id).select().single()); },
+    // Ručni upiti: case without a WhatsApp conversation; flag and comments live in tadex-hub (cn_cases.needs_*, cn_case_comments).
+    async createManualCase({ client_label, note = "" }) { return must(await (await db()).from("cn_cases").insert({ kind: "rucni", client_label, note }).select().single()); },
+    async resolveCaseFlag(caseId) { return this.updateCase(caseId, { needs_tadija: false, needs_resolved_at: new Date().toISOString() }); },
+    async listCaseComments(caseId) { return must(await (await db()).from("cn_case_comments").select("*").eq("case_id", caseId).order("created_at", { ascending: false }).limit(200)); },
+    async addCaseComment(caseId, { kind, body, resolve = false, author = null }) {
+      const c = must(await (await db()).from("cn_case_comments").insert({ case_id: caseId, kind, body: String(body || "").trim(), author, resolved_flag: !!resolve }).select().single());
+      if (resolve) await this.resolveCaseFlag(caseId);
+      return c;
+    },
     async listItems(caseId) { return must(await (await db()).from("cn_case_items").select("*").eq("case_id", caseId).order("sort").order("created_at")); },
     async addItem(row) { return must(await (await db()).from("cn_case_items").insert(row).select().single()); },
     async deleteItem(id) { must(await (await db()).from("cn_case_items").delete().eq("id", id).select("id")); },
@@ -82,9 +94,9 @@ function real() {
     async countQuotesBySupplier() { return must(await (await db()).from("cn_quotes").select("supplier_id, source").limit(20000)); },
     async supplierQuotes(id) {
       const rows = must(await (await db()).from("cn_quotes")
-        .select("id, price, currency, moq, note, chosen, source, product_url, created_at, cn_case_items(product, unit), cn_cases(conversation_id)")
+        .select("id, price, currency, moq, note, chosen, source, product_url, created_at, cn_case_items(product, unit), cn_cases(id, conversation_id, kind)")
         .eq("supplier_id", id).order("created_at", { ascending: false }).limit(60));
-      return rows.map(({ cn_case_items: it, cn_cases: c, ...q }) => ({ ...q, product: it ? it.product : "", unit: it ? it.unit : "", conversation_id: c ? c.conversation_id : null }));
+      return rows.map(({ cn_case_items: it, cn_cases: c, ...q }) => ({ ...q, product: it ? it.product : "", unit: it ? it.unit : "", conversation_id: dossierOf(c) }));
     },
     async addQuote(row) { return must(await (await db()).from("cn_quotes").insert(row).select().single()); },
     async deleteQuote(id) { must(await (await db()).from("cn_quotes").delete().eq("id", id).select("id")); },
@@ -213,6 +225,17 @@ function demo() {
     { id: uid(), case_id: c2.id, item_id: it2.id, supplier_id: "demo-sup-2", price: 55, currency: "CNY", moq: 20, pcs_per_carton: null, carton_dims: "", carton_kg: null, lead_days: null,
       valid_until: null, fapiao: false, source: "1688", note: "OKVIRNO, cijena s 1688 liste", chosen: false, product_url: "https://www.1688.com/", image_url: null, created_at: iso(23) });
   state.log.push({ id: 900, at: iso(23), actor_email: "agent-ponude", entity: "cn_quotes", entity_id: null, case_id: c2.id, action: "insert", detail: { price: 68, currency: "CNY", note: "POTVRĐENO" } });
+  // A manual inquiry (Ručni upiti): invented project, no WhatsApp; agent-ponude raised the flag.
+  const m1 = { id: "demo-rucni-1", conversation_id: null, kind: "rucni", client_label: "Hotel Primjer (projekt)", status: "ponuda",
+    note: "Hotel Primjer – opremanje 40 soba (ručni upit). Ponuda ide Tadiji.", fx_usd_cny: 7.1, created_at: iso(30), updated_at: iso(6),
+    needs_tadija: true, needs_reason: "Tvornica traži odluku: mat crna ili antracit za 40 slavina.", needs_since: iso(6), needs_source: "agent-ponude", needs_resolved_at: null };
+  state.cases.push(m1);
+  const mi1 = { id: uid(), case_id: m1.id, product: "Kuhinjska slavina crna", quantity: 40, unit: "kom", note: "", sort: 0, created_at: iso(29) };
+  state.items.push(mi1);
+  state.quotes.push({ id: uid(), case_id: m1.id, item_id: mi1.id, supplier_id: "demo-sup-3", price: 160, currency: "CNY", moq: 20, pcs_per_carton: null, carton_dims: "", carton_kg: null, lead_days: 20,
+    valid_until: null, fapiao: false, source: "email", note: "POTVRĐENO mailom tvornice", chosen: false, product_url: null, image_url: null, created_at: iso(10) });
+  state.log.push({ id: 901, at: iso(30), actor_email: "agent-ponude", entity: "cn_cases", entity_id: m1.id, case_id: m1.id, action: "insert", detail: { kind: "rucni", client_label: m1.client_label } });
+  state.caseComments = [];
   const flagOf = id => { const l = leads.find(x => x.conversation_id === id); if (!l.flag) l.flag = { on: false, reason: null, since: null, source: null, resolved_at: null }; return l.flag; };
   return {
     demo: true,
@@ -263,6 +286,23 @@ function demo() {
       if (Object.keys(detail).length) log("cn_cases", "update", c, detail);
       return structuredClone(c);
     },
+    async createManualCase({ client_label, note = "" }) {
+      const label = String(client_label || "").trim();
+      if (label.length < 2 || label.length > 120) throw new Error("check constraint cn_cases_kind_chk");
+      const c = { id: uid(), conversation_id: null, kind: "rucni", client_label: label, status: null, note, fx_usd_cny: null, needs_tadija: false, needs_reason: null, needs_since: null,
+        needs_source: null, needs_resolved_at: null, created_at: new Date().toISOString(), updated_at: new Date().toISOString() };
+      state.cases.push(c); log("cn_cases", "insert", c, { kind: "rucni", client_label: label }); return structuredClone(c);
+    },
+    async resolveCaseFlag(caseId) { return this.updateCase(caseId, { needs_tadija: false, needs_resolved_at: new Date().toISOString() }); },
+    async listCaseComments(caseId) { return structuredClone(state.caseComments.filter(c => c.case_id === caseId)).sort((a, b) => b.created_at.localeCompare(a.created_at)); },
+    async addCaseComment(caseId, { kind, body, resolve = false, author = "admin@example.com" }) {
+      const text = String(body || "").trim();
+      if (!text || text.length > 2000 || !["komentar", "uputa"].includes(kind)) throw new Error("check constraint");
+      const c = { id: uid(), case_id: caseId, kind, body: text, author, resolved_flag: !!resolve, created_at: new Date().toISOString() };
+      state.caseComments.push(c);
+      if (resolve) await this.resolveCaseFlag(caseId);
+      return structuredClone(c);
+    },
     async listItems(caseId) { return structuredClone(state.items.filter(i => i.case_id === caseId)); },
     async addItem(row) { const it = { id: uid(), unit: "kom", note: "", sort: 0, ...row, created_at: new Date().toISOString() }; state.items.push(it); log("cn_case_items", "insert", it, { product: it.product, quantity: it.quantity, unit: it.unit }); return structuredClone(it); },
     async deleteItem(id) { const it = state.items.find(i => i.id === id); state.items = state.items.filter(i => i.id !== id); if (it) log("cn_case_items", "delete", it, { product: it.product }); },
@@ -304,7 +344,7 @@ function demo() {
     async supplierQuotes(id) {
       return structuredClone(state.quotes.filter(q => q.supplier_id === id).map(q => {
         const it = state.items.find(i => i.id === q.item_id), c = state.cases.find(x => x.id === q.case_id);
-        return { ...q, product: it ? it.product : "", unit: it ? it.unit : "", conversation_id: c ? c.conversation_id : null };
+        return { ...q, product: it ? it.product : "", unit: it ? it.unit : "", conversation_id: dossierOf(c) };
       })).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
     },
     async addQuote(row) {

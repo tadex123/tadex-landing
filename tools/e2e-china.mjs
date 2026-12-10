@@ -141,10 +141,10 @@ async function main() {
     await f.goto(`${B}/china/?preview=admin`);
     await f.waitForSelector(".q-item");
     const tab = await f.textContent('.seg a[aria-selected="true"]');
-    must(/Treba moju reakciju\s*2/.test(tab), `tab: ${tab}`);
+    must(/Treba moju reakciju\s*3/.test(tab), `tab: ${tab}`);
     const items = await f.$$eval(".q-item", els => els.map(e => e.textContent.replace(/\s+/g, " ")));
-    must(items.length === 2 && items.every(t => /AI je predao|DOLAZAK/.test(t)), `stavke: ${items.join(" | ")}`);
-    must(/Lena/.test(items[0]) && /Emir Test/.test(items[1]), "najduže čekanje nije prvo");
+    must(items.length === 3 && items.every(t => /AI je predao|DOLAZAK|Tvornica traži/.test(t)), `stavke: ${items.join(" | ")}`);
+    must(/Lena/.test(items[0]) && /Hotel Primjer/.test(items[1]) && /Emir Test/.test(items[2]), "najduže čekanje nije prvo");
     await f.waitForSelector(".need-box");
     must(/Treba tvoju reakciju/i.test(await f.textContent(".need-box .nb-k")), "nema zastavice na vrhu dosjea");
     return `${items.length} klijenta čekaju`;
@@ -161,7 +161,7 @@ async function main() {
     const li = await f.textContent(".cm-list li");
     must(/Uputa AI-u · riješeno/.test(li) && /Shanghai/.test(li), `historija: ${li}`);
     const tab = await f.textContent(".t-react");
-    must(/1$/.test(tab.trim()), `brojač: ${tab}`);
+    must(/2$/.test(tab.trim()), `brojač: ${tab}`);
   });
   await check("Admin", "dugme Riješeno + komentar bez zastavice", async () => {
     await f.goto(`${B}/china/?id=demo-4&s=reakcija&preview=admin`);
@@ -174,16 +174,82 @@ async function main() {
     await f.click("#cm-form button[type=submit]");
     await f.waitForFunction(() => /E2E komentar/.test(document.querySelector(".cm-list")?.textContent || ""));
     const left = await f.$$eval(".q-item", els => els.map(e => e.textContent));
-    must(left.length === 1 && /Emir Test/.test(left[0]), `ostalo: ${left.length}`);
+    must(left.length === 2 && /Hotel Primjer/.test(left[0]) && /Emir Test/.test(left[1]), `ostalo: ${left.length}`);
   });
   await check("Admin", "upiti: filter „Treba moju reakciju”", async () => {
     await f.goto(`${B}/china/?v=upiti&preview=admin`);
     await f.waitForSelector("#rows tr");
-    must(/Treba moju reakciju\s*2/.test(await f.textContent(".react-chip")), "brojač na Upitima");
+    must(/Treba moju reakciju\s*3/.test(await f.textContent(".react-chip")), "brojač na Upitima");
     await f.click(".react-chip");
     await f.waitForURL(/s=reakcija/);
     const n = await f.$$eval("#rows tr", els => els.length);
-    must(n === 2 && /AI je predao|DOLAZAK/.test(await f.textContent("#rows")), `redova: ${n}`);
+    must(n === 3 && /AI je predao|DOLAZAK/.test(await f.textContent("#rows")), `redova: ${n}`);
+  });
+  // ---------- Ručni upiti: case without WhatsApp (own page, demo resets on load) ----------
+  const r = await page("admin");
+  await check("Admin ručni", "tab „Ručni upiti”, dosje bez WhatsAppa, EXW ponuda, dnevnik", async () => {
+    await r.goto(`${B}/china/?s=rucni&preview=admin`);
+    await r.waitForSelector(".q-item");
+    must(/Ručni upiti\s*1/.test(await r.textContent('.seg a[aria-selected="true"]')), "tab");
+    must(/Ručni upit · Ponuda poslana/.test(await r.textContent(".q-item")), "oznaka u listi");
+    await r.waitForSelector(".d-head h2");
+    must(/Hotel Primjer/.test(await r.textContent(".d-head h2")) && /Ručni upit/.test(await r.textContent(".d-k")), "zaglavlje");
+    const secs = await r.$$eval(".d-sec h3", els => els.map(e => e.textContent.trim()));
+    must(/uputa agentu za ponude/.test(secs[0]) && /Upit$/.test(secs[1]) && /Opis upita/.test(secs[2]), `sekcije: ${secs.slice(0, 3).join(" | ")}`);
+    const txt = await r.textContent("#dossier");
+    must(!/WhatsApp i team@|Newsletter|Ponuda s WhatsAppa/.test(txt), "WhatsApp dijelovi u ručnom upitu");
+    must(/Ide Tadiji, nikad automatski kupcu/.test(txt), "nema napomene da ponuda ide Tadiji");
+    must(/Lumen Demo Factory/.test(await r.textContent(".quotes")) && /Potvrđeno/.test(await r.textContent(".quotes")), "EXW ponuda");
+    const log = await r.textContent(".log");
+    must(/Ručni upit otvoren: Hotel Primjer/.test(log) && !/Prvi kontakt na WhatsApp/.test(log), "dnevnik");
+  });
+  await check("Admin ručni", "zastavica + uputa agentu + Riješeno", async () => {
+    await r.waitForSelector(".need-box");
+    const nb = await r.textContent(".need-box");
+    must(/Tvornica traži odluku/.test(nb) && /Agent za ponude/.test(nb), "razlog zastavice");
+    await r.fill("#cm-body", "E2E uputa agentu: samo mat crna");
+    must(await r.isChecked('#cm-form [name="resolve"]'), "riješeno nije uključeno");
+    await r.click("#cm-form button[type=submit]");
+    await r.waitForFunction(() => /E2E uputa agentu/.test(document.querySelector(".cm-list")?.textContent || ""));
+    must(!(await r.$(".need-box")), "zastavica i dalje stoji");
+    must(/Uputa agentu · riješeno/.test(await r.textContent(".cm-list li")), "historija");
+    must(/Zastavica označena riješeno/.test(await r.textContent(".log")), "dnevnik bez riješeno");
+  });
+  await check("Admin ručni", "novi ručni upit iz Huba + artikl + status ostaje u tabu", async () => {
+    await r.click(".new-manual summary");
+    await r.fill('#manual-form [name="label"]', "E2E Projekt");
+    await r.fill('#manual-form [name="note"]', "E2E projekt – oprema\nDrugi red");
+    await r.click("#manual-form button");
+    await r.waitForFunction(() => /E2E Projekt/.test(document.querySelector(".d-head h2")?.textContent || ""));
+    must(/id=r%3A/.test(r.url()) && /s=rucni/.test(r.url()), `url: ${r.url()}`);
+    must(/Ručni upiti\s*2/.test(await r.textContent('.seg a[aria-selected="true"]')), "brojač");
+    await r.fill('#add-item [name="product"]', "LED downlight 3000K");
+    await r.fill('#add-item [name="quantity"]', "1650");
+    await r.click("#add-item button");
+    await r.waitForFunction(() => /LED downlight 3000K/.test(document.querySelector(".items")?.textContent || ""));
+    await r.selectOption("#st", "ponuda");
+    await r.waitForFunction(() => /Ponuda poslana/.test(document.querySelector(".d-k")?.textContent || ""));
+    must(/s=rucni/.test(r.url()), "status prebacio iz taba Ručni upiti");
+    must(/E2E projekt – oprema/.test(await r.textContent(".q-item.on")), "prvi red napomene u listi");
+  });
+  await check("Admin ručni", "prazan naziv se ne sprema", async () => {
+    if (!(await r.isVisible('#manual-form [name="label"]'))) await r.click(".new-manual summary");
+    await r.fill('#manual-form [name="label"]', " ");
+    await r.click("#manual-form button");
+    await r.waitForTimeout(300);
+    must(/Ručni upiti\s*2/.test(await r.textContent(".t-manual")), "spremljen prazan upit");
+  });
+  await check("Admin ručni", "Upiti: kanal ručni, filter, otvara dosje", async () => {
+    await r.goto(`${B}/china/?v=upiti&preview=admin`);
+    await r.waitForSelector("#rows tr");
+    const row = r.locator("#rows tr", { hasText: "Hotel Primjer" });
+    must(await row.locator(".ch-rucni").count() === 1, "ikona ručnog upita");
+    await r.click(".manual-chip");
+    await r.waitForURL(/s=rucni/);
+    must(await r.$$eval("#rows tr", els => els.length) === 1, "filter");
+    await r.click("#rows .row-link");
+    await r.waitForSelector(".d-head h2");
+    must(/Hotel Primjer/.test(await r.textContent(".d-head h2")), "dosje");
   });
   // ---------- F2: dobavljači, račun, EXW, kalkulacija (one page load: demo data lives in memory) ----------
   await check("Admin F2", "novi dobavljač s računom → čeka odobrenje", async () => {
@@ -290,13 +356,13 @@ async function main() {
     await a.goto(`${B}/china/?v=upiti&preview=admin`);
     await a.waitForSelector("#rows tr");
     const all = await a.$$eval("#rows tr", els => els.length);
-    must(all === 6, `redova: ${all}`);
+    must(all === 7, `redova: ${all}`);
     await a.click(".pipe a.p-novi");
     await a.waitForURL(/s=novi/);
     const novi = await a.$$eval("#rows tr", els => els.length);
     must(novi === 2, `novi: ${novi}`);
     await a.click(".clear");
-    await a.waitForFunction(() => document.querySelectorAll("#rows tr").length === 6);
+    await a.waitForFunction(() => document.querySelectorAll("#rows tr").length === 7);
     await a.fill("#q", "kamen");
     const q = await a.$$eval("#rows tr", els => els.length);
     must(q === 1, `pretraga: ${q}`);
@@ -481,7 +547,7 @@ async function main() {
 
   // ---------- mobile ----------
   const m = await page("admin", { mobile: true });
-  for (const url of ["/china/", "/china/?id=demo-1", "/china/?id=demo-3&s=reakcija", "/china/?v=upiti&s=reakcija", "/china/?v=upiti", "/china/?v=dobavljaci", "/china/?v=dobavljaci&id=demo-sup-2", "/china/?id=mail:petra@example.org", "/china/?v=emailovi", "/china/?v=emailovi&m=sourcing", "/"]) {
+  for (const url of ["/china/", "/china/?id=demo-1", "/china/?id=demo-3&s=reakcija", "/china/?s=rucni&id=r:demo-rucni-1", "/china/?v=upiti&s=reakcija", "/china/?v=upiti", "/china/?v=dobavljaci", "/china/?v=dobavljaci&id=demo-sup-2", "/china/?id=mail:petra@example.org", "/china/?v=emailovi", "/china/?v=emailovi&m=sourcing", "/"]) {
     await check("Mobitel 375", `bez širenja: ${url}`, async () => {
       await m.goto(`${B}${url}${url.includes("?") ? "&" : "?"}preview=admin`);
       await m.waitForTimeout(500);

@@ -50,6 +50,23 @@ export function joinRows(leads, cases) {
   });
 }
 
+// ---------- Ručni upiti (cn_cases.kind = 'rucni'): no WhatsApp conversation, offer goes to Tadija ----------
+export const MANUAL = "rucni";
+export const manualId = caseId => "r:" + caseId;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const isManualId = id => /^r:/.test(id || "") && (UUID_RE.test(String(id).slice(2)) || /^r:demo-/.test(id));
+/** Manual cases -> list rows. Status: Tadija's / agent's status, else "novi". Flag from cn_cases.needs_*. */
+export function manualRows(cases = []) {
+  return cases.filter(c => c && c.kind === MANUAL).map(c => ({
+    kind: MANUAL, id: manualId(c.id), conversation_id: null, case: c, lead: null, contact: {}, mail: null, channels: [MANUAL],
+    status: STATUS_IDS.includes(c.status) ? c.status : "novi",
+    name: c.client_label || "Ručni upit", phone: "", email: "", country: "",
+    product: String(c.note || "").split(String.fromCharCode(10))[0].trim().slice(0, 140), quantity: "",
+    created_at: c.created_at, last_at: c.updated_at || c.created_at, last: null,
+    flag: { on: !!c.needs_tadija, reason: c.needs_reason || null, since: c.needs_since || null, source: c.needs_source || null, resolved_at: c.needs_resolved_at || null },
+  }));
+}
+
 // ---------- team@ mail next to WhatsApp (one timeline per client) ----------
 /** Strict address check, the same one the server uses (hub-china-read). */
 export const MAIL_RE = /^[a-z0-9._%+'-]+@[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/;
@@ -120,13 +137,13 @@ export function needsReaction(row, { confirmedCases = null, now = Date.now() } =
   if (!row || row.kind === "mail") return null;
   const f = row.flag || {}, l = row.lead || {}, solved = f.resolved_at || null;
   const out = [];
-  if (f.on) out.push({ reason: f.reason || "AI ne zna kako dalje i čeka tvoju odluku.", since: f.since || row.last_at, source: f.source || "router" });
+  if (f.on) out.push({ reason: f.reason || (row.kind === MANUAL ? "Agent za ponude čeka tvoju odluku." : "AI ne zna kako dalje i čeka tvoju odluku."), since: f.since || row.last_at, source: f.source || "router" });
   const closed = ["placeno", "isporuceno", "izgubljen"].includes(row.status);
   if (!closed && l.handover && after(l.updated_at || row.last_at, solved))
     out.push({ reason: l.handover_reason ? `AI je predao razgovor: ${l.handover_reason}` : "AI je predao razgovor timu.", since: l.updated_at || row.last_at, source: "router" });
   if (!closed && l.offer_status === "draft_ready" && after(l.offer_queued_at || l.updated_at, solved))
     out.push({ reason: "Ponuda je spremna i čeka tvoje odobrenje.", since: l.offer_queued_at || l.updated_at || row.last_at, source: "agent-ponude" });
-  if (!closed && confirmedCases && row.case && row.status === "novi" && !l.offer_sent_at && !confirmedCases.has(row.case.id)) {
+  if (!closed && confirmedCases && row.case && (row.status === "novi" || (row.kind === MANUAL && row.status === "ponuda")) && !l.offer_sent_at && !confirmedCases.has(row.case.id)) {
     const start = row.case.created_at || row.created_at;
     const due = start ? new Date(new Date(start).getTime() + NO_PRICE_HOURS * 3600000).toISOString() : null;
     if (due && new Date(due).getTime() <= now && after(due, solved))
@@ -161,7 +178,7 @@ export function statusCounts(rows) {
 export function filterRows(rows, { status = "", q = "" } = {}) {
   const needle = q.trim().toLowerCase();
   // Clients that wait for Tadija always come first (red flag), see sortNeedsFirst.
-  return sortNeedsFirst(rows.filter(r => (!status || (status === REACT ? !!r.needs : r.status === status)) &&
+  return sortNeedsFirst(rows.filter(r => (!status || (status === REACT ? !!r.needs : status === MANUAL ? r.kind === MANUAL : r.status === status)) &&
     (!needle || [r.name, r.phone, r.country, r.product, r.contact && r.contact.email, r.mail && r.mail.last_subject].some(v => String(v || "").toLowerCase().includes(needle)))));
 }
 
@@ -228,7 +245,8 @@ export function parseRoute(search) {
   const v = p.get("v");
   const view = VIEWS.includes(v) ? v : "case";
   const box = MAILBOX_IDS.includes(p.get("m")) ? p.get("m") : "";
-  return { view, id: UUID.test(id) || /^demo-/.test(id) || isMailId(id) ? id : "", status: STATUS_IDS.includes(p.get("s")) || p.get("s") === REACT ? p.get("s") : "", box };
+  const s = p.get("s");
+  return { view, id: UUID.test(id) || /^demo-/.test(id) || isMailId(id) || isManualId(id) ? id : "", status: STATUS_IDS.includes(s) || s === REACT || s === MANUAL ? s : "", box };
 }
 export function hrefFor({ view = "case", id = "", status = "", box = "" } = {}) {
   const p = new URLSearchParams();
@@ -270,7 +288,7 @@ export function ago(iso, now = Date.now()) {
 export function timeline(row, log = []) {
   const ev = [];
   const l = row && row.lead || {};
-  if (row && row.created_at) ev.push({ at: row.created_at, who: "WhatsApp AI", text: "Prvi kontakt na WhatsApp +1" });
+  if (row && row.created_at && !row.manual) ev.push({ at: row.created_at, who: "WhatsApp AI", text: "Prvi kontakt na WhatsApp +1" });
   if (l.offer_queued_at) ev.push({ at: l.offer_queued_at, who: "WhatsApp AI", text: "Ponuda stavljena u red" });
   if (l.offer_sent_at) ev.push({ at: l.offer_sent_at, who: "WhatsApp AI", text: "Ponuda poslana kupcu" });
   if (l.payment_ready_at) ev.push({ at: l.payment_ready_at, who: "WhatsApp AI", text: `SPREMAN ZA UPLATU${l.agreed_price ? ` · dogovoreno ${l.agreed_price}` : ""}` });
@@ -278,13 +296,18 @@ export function timeline(row, log = []) {
   for (const e of log) ev.push({ at: e.at, who: actorLabel(e.actor_email), text: describeLog(e) });
   return ev.filter(e => e.at).sort((a, b) => String(b.at).localeCompare(String(a.at)));
 }
-const FIELD = { status: "status", note: "napomena", product: "artikl", quantity: "količina", unit: "jedinica", fx_usd_cny: "tečaj RMB/USD",
+const FIELD = { client_label: "naziv upita", status: "status", note: "napomena", product: "artikl", quantity: "količina", unit: "jedinica", fx_usd_cny: "tečaj RMB/USD",
   price: "cijena", currency: "valuta", moq: "MOQ", chosen: "izabrana", lead_days: "rok (dana)", valid_until: "važi do" };
 export function describeLog(e) {
   const what = e.entity === "cn_case_items" ? "Artikl" : e.entity === "cn_quotes" ? "EXW ponuda" : e.entity === "cn_suppliers" ? "Dobavljač" : "Case";
   const d = e.detail || {};
   const free = d.text || d.message || d.summary || d.opis;
   if (typeof free === "string" && free) return free;
+  if (e.entity === "cn_cases" && e.action === "insert" && d.kind === MANUAL) return `Ručni upit otvoren: ${d.client_label || ""}`.trim();
+  if (e.entity === "cn_cases" && d.needs_tadija) {
+    if (d.needs_tadija.poslije === true) return `Crvena zastavica: ${(d.needs_reason && d.needs_reason.poslije) || "treba tvoju reakciju"}`;
+    if (d.needs_tadija.poslije === false) return "Zastavica označena riješeno";
+  }
   if (e.entity === "cn_quotes") {
     if (e.action === "insert") return `EXW ponuda dodana: ${fmtPrice(d.price, d.currency)}/kom${confidence(d) === "potvrdeno" ? " · POTVRĐENO" : confidence(d) === "okvirno" ? " · OKVIRNO" : ""}${d.chosen ? " (izabrana)" : ""}`;
     if (e.action === "delete") return `EXW ponuda obrisana: ${fmtPrice(d.price, d.currency)}/kom`;
@@ -298,7 +321,7 @@ export function describeLog(e) {
   }
   if (e.action === "insert") return e.entity === "cn_case_items" ? `Artikl dodan: ${d.product || ""}${d.quantity ? ` × ${d.quantity} ${d.unit || ""}` : ""}`.trim() : "Case otvoren u Hubu";
   if (e.action === "delete") return e.entity === "cn_case_items" ? `Artikl obrisan: ${d.product || ""}` : "Case obrisan";
-  const parts = Object.entries(d).map(([k, v]) => {
+  const parts = Object.entries(d).filter(([k]) => !/^needs_/.test(k)).map(([k, v]) => {
     if (k === "status") return `status: ${v.prije ? statusLabel(v.prije) : "automatski"} → ${v.poslije ? statusLabel(v.poslije) : "automatski"}`;
     if (k === "note") return "napomena izmijenjena";
     return `${FIELD[k] || k}: ${v.prije ?? "—"} → ${v.poslije ?? "—"}`;

@@ -23,6 +23,7 @@ const ICON = {
   ext: '<path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v5H5V6h5"/>',
   flag: '<path d="M5 21V4"/><path d="M5 4h11l-2 4 2 4H5"/>',
   note: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13 7l4 4"/>',
+  hand: '<path d="M6 4h9l3 3v13H6z"/><path d="M14 4v4h4M9 12h6M9 16h4"/>',
 };
 const icon = k => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg>`;
 
@@ -57,7 +58,9 @@ async function load(force = false) {
   if (cache && !force) return cache;
   const [{ leads, mail }, cases, qn] = await Promise.all([store.listInbox(), store.listCases(), store.listQuoteNotes().catch(() => null)]);
   // Red flag "Treba tvoju reakciju": explicit (router / agent-ponude) + rules the Hub sees in the data.
-  const rows = model.withNeeds(model.mergeMail(model.joinRows(leads, cases), mail), { confirmedCases: qn ? model.confirmedCaseIds(qn) : null });
+  // Ručni upiti (no WhatsApp conversation) join the same list with their own flag.
+  const rows = model.withNeeds([...model.mergeMail(model.joinRows(leads, cases), mail), ...model.manualRows(cases)],
+    { confirmedCases: qn ? model.confirmedCaseIds(qn) : null });
   cache = { leads, mail, cases, rows };
   return cache;
 }
@@ -83,45 +86,63 @@ const linkAttrs = (view, id = "", status = "") => `href="${esc(withPreview(model
 const when = iso => `<time datetime="${esc(iso || "")}">${esc(model.fmtBoth(iso))}</time>`;
 
 // ---------- Case file ----------
-const CASE_FILTERS = [[model.REACT, "Treba moju reakciju"], ["spreman", "Spremni"], ["placeno", "Plaćeno"], ["isporuceno", "Isporučeno"]];
+const CASE_FILTERS = [[model.REACT, "Treba moju reakciju"], ["spreman", "Spremni"], ["placeno", "Plaćeno"], ["isporuceno", "Isporučeno"], [model.MANUAL, "Ručni upiti"]];
 /** Default tab: whatever waits for Tadija; otherwise clients ready to pay. Links always carry their tab. */
-const caseTab = (route, nReact) => [model.REACT, ...model.CASE_STATUSES].includes(route.status) ? route.status : nReact ? model.REACT : "spreman";
+const caseTab = (route, nReact) => [model.REACT, model.MANUAL, ...model.CASE_STATUSES].includes(route.status) ? route.status : nReact ? model.REACT : "spreman";
 async function renderCaseFile(route) {
   const { rows } = await load();
   const flagged = rows.filter(r => r.needs);
-  // The case file holds clients ready to pay and later, plus anyone (any status) the flag puts in front of Tadija.
-  const all = rows.filter(r => model.CASE_STATUSES.includes(r.status) || r.needs);
+  // The case file holds clients ready to pay and later, every manual inquiry, plus anyone the flag puts in front of Tadija.
+  const all = rows.filter(r => model.CASE_STATUSES.includes(r.status) || r.needs || r.kind === model.MANUAL);
   const status = caseTab(route, flagged.length);
   const list = model.filterRows(all, { status });
-  const counts = { ...model.statusCounts(rows.filter(r => model.CASE_STATUSES.includes(r.status))), [model.REACT]: flagged.length };
+  const counts = { ...model.statusCounts(rows.filter(r => model.CASE_STATUSES.includes(r.status))), [model.REACT]: flagged.length,
+    [model.MANUAL]: rows.filter(r => r.kind === model.MANUAL).length };
   const id = route.id || (matchMedia("(min-width: 980px)").matches && list[0] ? list[0].id : "");
   app.innerHTML = `
     <div class="desk${route.id ? " has-id" : ""}${model.isMailId(route.id) ? " solo" : ""}">
       <aside class="queue" aria-label="Klijenti">
         <div class="q-head">
           <h1>Case file</h1>
-          <p class="sub">Klijenti koji su na WhatsAppu rekli da žele platiti i svi kod kojih AI ili agent čeka tvoju odluku. Sve o klijentu na jednom mjestu.</p>
+          <p class="sub">Klijenti koji su na WhatsAppu rekli da žele platiti, ručni upiti mimo WhatsAppa i svi kod kojih AI ili agent čeka tvoju odluku. Sve o klijentu na jednom mjestu.</p>
         </div>
         <div class="seg seg-4" role="tablist">${CASE_FILTERS.map(([s, l]) =>
-          `<a role="tab" class="${s === model.REACT ? "t-react" + (counts[s] ? " hot" : "") : ""}" aria-selected="${s === status}" ${linkAttrs("case", "", s)}>${s === model.REACT ? icon("flag") : ""}${l}<b>${counts[s]}</b></a>`).join("")}</div>
+          `<a role="tab" class="${s === model.REACT ? "t-react" + (counts[s] ? " hot" : "") : s === model.MANUAL ? "t-manual" : ""}" aria-selected="${s === status}" ${linkAttrs("case", "", s)}>${s === model.REACT ? icon("flag") : s === model.MANUAL ? icon("hand") : ""}${l}<b>${counts[s]}</b></a>`).join("")}</div>
+        ${status === model.MANUAL ? `<details class="new-manual"${counts[model.MANUAL] ? "" : " open"}><summary>${icon("plus")} Novi ručni upit</summary>
+          <form id="manual-form" autocomplete="off">
+            <label>Naziv upita <small>firma ili projekt, bez ličnih podataka</small><input name="label" required minlength="2" maxlength="120" placeholder="Npr. Panorama Hills (projekt)"></label>
+            <label>Napomena <small>prvi red se vidi u listi</small><textarea name="note" rows="2" maxlength="5000" placeholder="Šta se traži, od koga je upit, rokovi…"></textarea></label>
+            <button class="btn" type="submit">Otvori upit</button>
+          </form></details>` : ""}
         <ol class="q-list">${list.map(r => `
           <li><a class="q-item${r.id === id ? " on" : ""}${r.needs ? " flagged" : ""}" ${linkAttrs("case", r.id, status)}>
             <span class="q-top"><strong>${esc(r.name)}</strong><span class="q-ago">${esc(model.ago(r.last_at))}</span></span>
             ${r.needs ? `<span class="q-need">${icon("flag")}<span>${esc(r.needs.reason)}</span></span>` : ""}
             <span class="q-prod">${esc(r.product || "Proizvod još nije poznat")}${r.quantity ? ` · ${esc(r.quantity)}` : ""}</span>
-            <span class="q-meta">${esc(r.country || "—")}${r.lead && r.lead.agreed_price ? `<span class="q-price">${esc(r.lead.agreed_price)}</span>` : ""}</span>
-          </a></li>`).join("") || `<li class="q-empty">${status === model.REACT ? "Ništa ne čeka tvoju reakciju. Kad AI ili agent za ponude zapne, klijent se pojavi ovdje s crvenom zastavicom." : status === "spreman" ? "Trenutno nema klijenata spremnih za uplatu. Čim WhatsApp AI javi „SPREMAN ZA UPLATU”, klijent se pojavi ovdje." : "Nema klijenata s ovim statusom."}</li>`}</ol>
+            <span class="q-meta">${r.kind === model.MANUAL ? `<span class="q-manual">${icon("hand")}Ručni upit · ${esc(model.statusLabel(r.status))}</span>` : esc(r.country || "—")}${r.lead && r.lead.agreed_price ? `<span class="q-price">${esc(r.lead.agreed_price)}</span>` : ""}</span>
+          </a></li>`).join("") || `<li class="q-empty">${status === model.MANUAL ? "Još nema ručnih upita. Otvori ga ovdje ili ga otvara agent za ponude kad Tadija preda projekt mimo WhatsAppa." : status === model.REACT ? "Ništa ne čeka tvoju reakciju. Kad AI ili agent za ponude zapne, klijent se pojavi ovdje s crvenom zastavicom." : status === "spreman" ? "Trenutno nema klijenata spremnih za uplatu. Čim WhatsApp AI javi „SPREMAN ZA UPLATU”, klijent se pojavi ovdje." : "Nema klijenata s ovim statusom."}</li>`}</ol>
         <a class="q-all" ${linkAttrs("upiti")}>Svi upiti (${rows.length}) ${icon("chev")}</a>
       </aside>
       <section class="dossier" id="dossier" aria-live="polite">${id ? '<p class="loading">Učitavam dosje…</p>' : '<div class="d-empty"><p>Izaberi klijenta lijevo.</p></div>'}</section>
     </div>`;
+  $("#manual-form")?.addEventListener("submit", async e => {
+    e.preventDefault();
+    const f = e.target, label = f.label.value.trim();
+    if (label.length < 2) { f.label.focus(); return; }
+    const b = e.submitter; if (b) b.disabled = true;
+    try {
+      const c = await store.createManualCase({ client_label: label, note: f.note.value.trim() });
+      toast("Ručni upit otvoren"); cache = null;
+      go({ view: "case", id: model.manualId(c.id), status: model.MANUAL });
+    } catch (error) { toast(dbMessage(error), true); if (b) b.disabled = false; }
+  });
   if (id) await renderDossier(id, status);
 }
 
 /** Red banner at the top of a dossier: why the client waits, since when, and "Riješeno". */
 function flagBanner(needs) {
   if (!needs) return "";
-  const src = { router: "WhatsApp AI", "agent-ponude": "Agent za ponude", hub: "Hub" };
+  const src = { router: "WhatsApp AI", "agent-ponude": "Agent za ponude", hub: "Hub", tadija: "Tadija" };
   return `<div class="need-box" role="status">
     <p class="nb-k">${icon("flag")} Treba tvoju reakciju</p>
     <ul>${needs.reasons.map(x => `<li><p>${esc(x.reason)}</p><span>${esc(src[x.source] || "Sistem")} · ${when(x.since)}</span></li>`).join("")}</ul>
@@ -129,22 +150,26 @@ function flagBanner(needs) {
   </div>`;
 }
 /** Tadija's comment on the whole case or instruction to the AI, with history. The client never sees it. */
-function commentBox(comments, needs) {
-  return `<section class="d-sec note-sec" aria-labelledby="sc"><h3 id="sc"><span>${icon("note")}</span>Tvoj komentar i uputa AI-u</h3>
+function commentBox(comments, needs, manual = false) {
+  const kinds = manual ? { uputa: "Uputa agentu" } : model.COMMENT_KINDS;
+  return `<section class="d-sec note-sec" aria-labelledby="sc"><h3 id="sc"><span>${icon("note")}</span>${manual ? "Tvoj komentar i uputa agentu za ponude" : "Tvoj komentar i uputa AI-u"}</h3>
     <form id="cm-form" class="cm-form" autocomplete="off">
       <fieldset class="cm-kind"><legend class="sr">Vrsta</legend>
-        <label><input type="radio" name="kind" value="uputa" checked> Uputa AI-u <small>AI je koristi od sljedećeg odgovora kupcu</small></label>
-        <label><input type="radio" name="kind" value="komentar"> Komentar na predmet <small>za tebe i agenta za ponude</small></label>
+        ${manual
+          ? `<label><input type="radio" name="kind" value="uputa" checked> Uputa agentu za ponude <small>agent je čita u sljedećem krugu (svaki sat)</small></label>
+        <label><input type="radio" name="kind" value="komentar"> Komentar na predmet <small>samo za tebe</small></label>`
+          : `<label><input type="radio" name="kind" value="uputa" checked> Uputa AI-u <small>AI je koristi od sljedećeg odgovora kupcu</small></label>
+        <label><input type="radio" name="kind" value="komentar"> Komentar na predmet <small>za tebe i agenta za ponude</small></label>`}
       </fieldset>
-      <textarea id="cm-body" name="body" rows="3" maxlength="2000" required placeholder="Npr. Ponudi mu 5 % popusta ako uzme 3.000 kom; prijevoz do Beča računam ja."></textarea>
+      <textarea id="cm-body" name="body" rows="3" maxlength="2000" required placeholder="${manual ? "Npr. Za slavine traži samo mat crnu, CE obavezno; tvornice iz Kaipinga." : "Npr. Ponudi mu 5 % popusta ako uzme 3.000 kom; prijevoz do Beča računam ja."}"></textarea>
       <div class="cm-foot">
         ${needs ? '<label class="chk"><input type="checkbox" name="resolve" checked> Ujedno označi riješeno</label>' : "<span></span>"}
         <button class="btn" type="submit">Spremi</button>
       </div>
-      <p class="hint">Kupac ovo nikad ne vidi. Uputa ide u interne bilješke razgovora, isto kao „#KOD uputa” preko +1.</p>
+      <p class="hint">${manual ? "Kupac ovo nikad ne vidi. Ručni upit nema WhatsApp: ponuda ide tebi, nikad automatski kupcu." : "Kupac ovo nikad ne vidi. Uputa ide u interne bilješke razgovora, isto kao „#KOD uputa” preko +1."}</p>
     </form>
     ${comments.length ? `<ol class="cm-list">${comments.map(c => `<li class="cm-${esc(c.kind)}">
-      <span class="cm-k">${esc(model.COMMENT_KINDS[c.kind] || c.kind)}${c.resolved_flag ? " · riješeno" : ""}</span>
+      <span class="cm-k">${esc(kinds[c.kind] || model.COMMENT_KINDS[c.kind] || c.kind)}${c.resolved_flag ? " · riješeno" : ""}</span>
       <p>${esc(c.body)}</p><time datetime="${esc(c.created_at)}">${esc(model.fmtBoth(c.created_at))}</time></li>`).join("")}</ol>` : ""}
   </section>`;
 }
@@ -208,20 +233,30 @@ async function renderMailDossier(email, status) {
 async function renderDossier(id, status) {
   const box = $("#dossier");
   if (model.isMailId(id)) return renderMailDossier(id.slice(5), status);
-  let c;
-  try { c = await store.getCase(id); }
-  catch (error) { box.innerHTML = `<p class="msg bad">${esc(dbMessage(error))}</p>`; return; }
-  if (!c) { box.innerHTML = '<p class="msg">Ovaj razgovor više ne postoji.</p>'; return; }
-  const caseRow = cache.cases.find(x => x.conversation_id === id) || null;
+  // Ručni upit: no WhatsApp conversation; the case row itself is the dossier, comments come from cn_case_comments.
+  const manual = model.isManualId(id);
+  let c, caseRow;
+  try {
+    if (manual) {
+      caseRow = cache.cases.find(x => x.id === id.slice(2)) || null;
+      if (!caseRow) { box.innerHTML = '<p class="msg">Ovaj ručni upit više ne postoji.</p>'; return; }
+      c = { manual: true, lead: {}, contact: {}, messages: [], emails: [], created_at: caseRow.created_at, comments: await store.listCaseComments(caseRow.id) };
+    } else {
+      c = await store.getCase(id);
+      if (!c) { box.innerHTML = '<p class="msg">Ovaj razgovor više ne postoji.</p>'; return; }
+      caseRow = cache.cases.find(x => x.conversation_id === id) || null;
+    }
+  } catch (error) { box.innerHTML = `<p class="msg bad">${esc(dbMessage(error))}</p>`; return; }
   const [items, log, quotes, sups] = await Promise.all([
     caseRow ? store.listItems(caseRow.id) : [], caseRow ? store.listLog(caseRow.id) : [], caseRow ? store.listQuotes(caseRow.id) : [], suppliers()]);
   const fx = caseRow && caseRow.fx_usd_cny ? Number(caseRow.fx_usd_cny) : null;
   const k5 = model.calc({ items, quotes, suppliers: sups, fx });
   const supById = new Map(sups.map(x => [x.id, x]));
-  const row = model.joinRows([c], caseRow ? [caseRow] : [])[0];
-  const needs = (cache.rows.find(r => r.conversation_id === id) || {}).needs || null;
+  const listRow = cache.rows.find(r => r.id === id) || null;
+  const row = manual ? listRow : model.joinRows([c], caseRow ? [caseRow] : [])[0];
+  const needs = (listRow || {}).needs || null;
   const l = c.lead || {}, k = c.contact || {};
-  const auto = model.autoStatus(c.lead);
+  const auto = manual ? "novi" : model.autoStatus(c.lead);
   const facts = [["Segment", l.segment], ["Budžet", l.budget_range], ["Hitnost", l.urgency], ["Prijevoz", l.shipping], ["Jezik", l.language], ["Ocjena", l.score != null ? `${l.score}/100` : ""]].filter(([, v]) => v);
   const msgs = c.messages || [];
   const emails = c.emails || [];
@@ -231,7 +266,7 @@ async function renderDossier(id, status) {
     <a class="d-back" ${linkAttrs("case", "", status)}>${icon("back")} Svi klijenti</a>
     <header class="d-head">
       <div>
-        <p class="d-k">Case · ${esc(model.statusLabel(row.status))}</p>
+        <p class="d-k">${manual ? `${icon("hand")} Ručni upit` : "Case"} · ${esc(model.statusLabel(row.status))}</p>
         <h2>${esc(row.name)}</h2>
         <p class="d-sub">${esc([row.product, row.quantity].filter(Boolean).join(" · ") || "Proizvod još nije poznat")}</p>
       </div>
@@ -244,8 +279,19 @@ async function renderDossier(id, status) {
       </div>
     </header>
     ${flagBanner(needs)}
-    ${commentBox(c.comments || [], needs)}
-
+    ${commentBox(c.comments || [], needs, manual)}
+${manual ? `
+    <section class="d-sec" aria-labelledby="s1"><h3 id="s1"><span>01</span>Upit</h3>
+      <dl class="kv">
+        <dt>Naziv</dt><dd>${esc(caseRow.client_label || "—")}</dd>
+        <dt>Izvor</dt><dd>Ručni upit, mimo WhatsAppa i team@</dd>
+        <dt>Otvoren</dt><dd>${when(caseRow.created_at)}</dd>
+        <dt>Ponuda</dt><dd>Ide Tadiji, nikad automatski kupcu</dd>
+      </dl>
+    </section>
+    <section class="d-sec" aria-labelledby="s2"><h3 id="s2"><span>02</span>Opis upita</h3>
+      <p class="summary pre">${esc(caseRow.note || "Još nema opisa. Upiši ga u napomenu (07).")}</p>
+    </section>` : `
     <section class="d-sec" aria-labelledby="s1"><h3 id="s1"><span>01</span>Kontakt</h3>
       <dl class="kv">
         <dt>Ime</dt><dd>${esc(k.full_name || k.profile_name || "—")}</dd>
@@ -264,7 +310,7 @@ async function renderDossier(id, status) {
       ${emails.length ? mailStrip(emails) : ""}
       ${feed.length ? `<details class="chat"><summary>Cijeli razgovor · ${msgs.length} ${msgs.length === 1 ? "poruka" : "poruka"} na WhatsAppu${emails.length ? ` · ${emails.length} ${emails.length === 1 ? "mail" : "mailova"}` : ""}</summary>
         <ol>${feed.map(feedItem).join("")}</ol></details>` : ""}
-    </section>
+    </section>`}
 
     <section class="d-sec" aria-labelledby="s3"><h3 id="s3"><span>03</span>Artikli i količine</h3>
       ${l.product ? `<p class="from-wa"><span>Iz WhatsAppa</span>${esc(l.product)}${l.quantity ? ` · ${esc(l.quantity)}` : ""}</p>` : ""}
@@ -341,14 +387,14 @@ async function renderDossier(id, status) {
       </dl>
       ${k5.warnings.length ? `<ul class="warns">${k5.warnings.map(w => `<li>${icon("warn")}${esc(w)}</li>`).join("")}</ul>` : ""}
       ${!k5.complete && k5.lines.length ? '<p class="hint">Zbir je djelimičan dok svi artikli nemaju ponudu, količinu i tečaj.</p>' : ""}` : '<p class="hint">Kalkulacija se računa sama čim artikl u 03 dobije EXW ponudu u 04.</p>'}
-      <h4 class="sub-h">Ponuda s WhatsAppa</h4>
+      ${manual ? "" : `<h4 class="sub-h">Ponuda s WhatsAppa</h4>
       <dl class="kv">
         <dt>Ponuda</dt><dd>${esc({ none: "Nije poslana", queued: "U redu za slanje", draft_ready: "Nacrt spreman", sent: "Poslana" }[l.offer_status] || "Nije poslana")}</dd>
         <dt>Poslana</dt><dd>${l.offer_sent_at ? when(l.offer_sent_at) : "—"}</dd>
         <dt>Napomena</dt><dd>${esc(l.offer_note || "—")}</dd>
         <dt>Dogovoreno</dt><dd class="strong">${esc(l.agreed_price || "—")}</dd>
         <dt>Spreman za uplatu</dt><dd>${l.payment_ready_at ? when(l.payment_ready_at) : "—"}</dd>
-      </dl>
+      </dl>`}
     </section>
 
     <section class="d-sec later" aria-labelledby="s6"><h3 id="s6"><span>06</span>Uplate</h3>
@@ -366,6 +412,7 @@ async function renderDossier(id, status) {
   if (!matchMedia("(min-width: 980px)").matches) window.scrollTo(0, 0);
 
   const ensure = async () => {
+    if (manual) return caseRow;
     let cr = cache.cases.find(x => x.conversation_id === id);
     if (!cr) { cr = await store.ensureCase(id); cache.cases.push(cr); }
     return cr;
@@ -377,15 +424,15 @@ async function renderDossier(id, status) {
       const cr = await ensure(); await store.updateCase(cr.id, { status: sel.value || null }); toast("Status spremljen");
       // Stay on this client: follow it to its new filter (Plaćeno / Isporučeno), or keep it open where it is.
       cache = null; await load();
-      const now = cache.rows.find(r => r.conversation_id === id);
-      const next = status === model.REACT && now && now.needs ? status : now && model.CASE_STATUSES.includes(now.status) ? now.status : status;
+      const now = cache.rows.find(r => r.id === id);
+      const next = (status === model.REACT && now && now.needs) || status === model.MANUAL ? status : now && model.CASE_STATUSES.includes(now.status) ? now.status : status;
       go({ view: "case", id, status: next });
     }
     catch (error) { toast(dbMessage(error), true); sel.disabled = false; }
   });
   $("#resolve")?.addEventListener("click", async e => {
     const b = e.currentTarget; b.disabled = true;
-    try { await store.resolveFlag(id); toast("Označeno riješeno"); await refresh(); }
+    try { await (manual ? store.resolveCaseFlag(caseRow.id) : store.resolveFlag(id)); toast("Označeno riješeno"); await refresh(); }
     catch (error) { toast(dbMessage(error), true); b.disabled = false; }
   });
   $("#cm-form").addEventListener("submit", async e => {
@@ -395,8 +442,9 @@ async function renderDossier(id, status) {
     const b = e.submitter; if (b) b.disabled = true;
     const kind = f.elements.kind.value, resolve = !!(f.elements.resolve && f.elements.resolve.checked);
     try {
-      await store.addComment(id, { kind, body: text, resolve });
-      toast(kind === "uputa" ? (resolve ? "Uputa spremljena, riješeno" : "Uputa spremljena za AI") : (resolve ? "Komentar spremljen, riješeno" : "Komentar spremljen"));
+      if (manual) await store.addCaseComment(caseRow.id, { kind, body: text, resolve, author: me && me.email || null });
+      else await store.addComment(id, { kind, body: text, resolve });
+      toast(kind === "uputa" ? (resolve ? "Uputa spremljena, riješeno" : manual ? "Uputa spremljena za agenta" : "Uputa spremljena za AI") : (resolve ? "Komentar spremljen, riješeno" : "Komentar spremljen"));
       await refresh();
     } catch (error) { toast(dbMessage(error), true); if (b) b.disabled = false; }
   });
@@ -462,18 +510,20 @@ async function renderDossier(id, status) {
 }
 
 // ---------- Upiti ----------
-const chans = r => `<span class="chs">` + r.channels.map(c => `<span class="ch ch-${c}" title="${c === "wa" ? "WhatsApp +1" : `team@ · ${r.mail ? r.mail.count : 0} ${r.mail && r.mail.count === 1 ? "mail" : "mailova"}`}">${icon(c)}<span class="sr">${c === "wa" ? "WhatsApp" : "Email"}</span></span>`).join("") + "</span>";
+const CH_ICON = { wa: "wa", mail: "mail", [model.MANUAL]: "hand" };
+const chans = r => `<span class="chs">` + r.channels.map(c => `<span class="ch ch-${c}" title="${c === "wa" ? "WhatsApp +1" : c === model.MANUAL ? "Ručni upit, mimo WhatsAppa" : `team@ · ${r.mail ? r.mail.count : 0} ${r.mail && r.mail.count === 1 ? "mail" : "mailova"}`}">${icon(CH_ICON[c] || "note")}<span class="sr">${c === "wa" ? "WhatsApp" : c === model.MANUAL ? "Ručni upit" : "Email"}</span></span>`).join("") + "</span>";
 const PIPE = ["novi", "ponuda", "spreman", "placeno", "isporuceno"];
 const listState = { q: "" };
 async function renderUpiti(route) {
   const { rows } = await load();
   const counts = model.statusCounts(rows);
   const nReact = rows.filter(r => r.needs).length;
+  const nManual = rows.filter(r => r.kind === model.MANUAL).length;
   const draw = () => {
     const list = model.filterRows(rows, { status: route.status, q: listState.q });
     $("#rows").innerHTML = list.map(r => `
       <tr>
-        <td data-k="Klijent"><a class="row-link" ${linkAttrs("case", r.id, r.needs ? model.REACT : "")}><strong>${r.needs ? `<span class="flag-dot" title="Treba tvoju reakciju">${icon("flag")}</span>` : ""}${esc(r.name)}</strong><span class="mono">${esc(r.phone || (r.kind === "mail" ? r.email : ""))}</span>${r.needs ? `<span class="t-need">${esc(r.needs.reason)}</span>` : ""}</a></td>
+        <td data-k="Klijent"><a class="row-link" ${linkAttrs("case", r.id, r.needs ? model.REACT : r.kind === model.MANUAL ? model.MANUAL : "")}><strong>${r.needs ? `<span class="flag-dot" title="Treba tvoju reakciju">${icon("flag")}</span>` : ""}${esc(r.name)}</strong><span class="mono">${esc(r.phone || (r.kind === "mail" ? r.email : ""))}</span>${r.needs ? `<span class="t-need">${esc(r.needs.reason)}</span>` : ""}</a></td>
         <td data-k="Kanal" class="t-ch">${chans(r)}</td>
         <td data-k="Država">${esc(r.country || "—")}</td>
         <td data-k="Proizvod"><span>${esc(r.product || "—")}${r.quantity ? `<span class="muted"> · ${esc(r.quantity)}</span>` : ""}</span></td>
@@ -491,7 +541,8 @@ async function renderUpiti(route) {
     <div class="tools">
       <label class="search">${icon("search")}<input id="q" type="search" placeholder="Ime, broj, email, država, proizvod" value="${esc(listState.q)}" aria-label="Pretraga"></label>
       <a class="react-chip${nReact ? " hot" : ""}" ${linkAttrs("upiti", "", route.status === model.REACT ? "" : model.REACT)} aria-current="${route.status === model.REACT}">${icon("flag")} Treba moju reakciju <b>${nReact}</b></a>
-      ${route.status ? `<a class="clear" ${linkAttrs("upiti")}>${icon("x")} ${esc(route.status === model.REACT ? "Treba moju reakciju" : model.statusLabel(route.status))}</a>` : ""}
+      ${nManual ? `<a class="react-chip manual-chip" ${linkAttrs("upiti", "", route.status === model.MANUAL ? "" : model.MANUAL)} aria-current="${route.status === model.MANUAL}">${icon("hand")} Ručni upiti <b>${nManual}</b></a>` : ""}
+      ${route.status ? `<a class="clear" ${linkAttrs("upiti")}>${icon("x")} ${esc(route.status === model.REACT ? "Treba moju reakciju" : route.status === model.MANUAL ? "Ručni upiti" : model.statusLabel(route.status))}</a>` : ""}
     </div>
     <table class="leads"><thead><tr><th>Klijent</th><th><span class="sr">Kanal</span></th><th>Država</th><th>Proizvod</th><th>Status</th><th>Zadnji kontakt</th></tr></thead><tbody id="rows"></tbody></table>`;
   draw();
@@ -664,7 +715,7 @@ async function renderSupplierEditor(sup, list = [], quoteSources = []) {
   const hist = model.supplierHistory(quotes);
   // Client names for "Predmeti"; the dossier list still shows if the inbox cannot load.
   const rows = hist.cases.length ? await load().then(c => c.rows).catch(() => []) : [];
-  const clients = new Map(rows.map(r => [r.conversation_id, r.name]));
+  const clients = new Map(rows.map(r => [r.id, r.name]));
   const v = k => esc(sup ? sup[k] ?? "" : "");
   const prev = sup && sup.bank_prev;
   box.innerHTML = `

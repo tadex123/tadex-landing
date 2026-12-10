@@ -276,3 +276,61 @@ test("filterRows: flagged first, oldest wait first; ?s=reakcija keeps only them"
   assert.equal(m.parseRoute("?s=reakcija").status, "reakcija");
   assert.equal(m.hrefFor({ view: "case", status: "reakcija" }), "/china/?s=reakcija");
 });
+
+// ---------- Ručni upiti (cn_cases.kind = 'rucni') ----------
+const CID = "39c326c4-b1d1-47ce-99dc-0b12fe9902c9";
+const manualCase = (over = {}) => ({ id: CID, conversation_id: null, kind: "rucni", client_label: "Panorama Hills", status: "ponuda",
+  note: "Panorama Hills – projekt (ručni upit)\nPrioritet 1", created_at: "2026-12-10T10:00:00Z", updated_at: "2026-12-10T12:00:00Z",
+  needs_tadija: false, needs_reason: null, needs_since: null, needs_source: null, needs_resolved_at: null, ...over });
+
+test("manual: rows only from kind rucni, label as name, first note line as product", () => {
+  const rows = m.manualRows([manualCase(), { id: "x", conversation_id: "00000000-0000-4000-8000-000000000001", kind: "whatsapp", status: null }]);
+  assert.equal(rows.length, 1);
+  const r = rows[0];
+  assert.equal(r.kind, m.MANUAL);
+  assert.equal(r.id, "r:" + CID);
+  assert.equal(r.name, "Panorama Hills");
+  assert.equal(r.product, "Panorama Hills – projekt (ručni upit)");
+  assert.equal(r.status, "ponuda");
+  assert.deepEqual(r.channels, ["rucni"]);
+  assert.equal(m.manualRows([manualCase({ status: null })])[0].status, "novi");
+});
+test("manual: WhatsApp joinRows ignores manual cases (no conversation_id)", () => {
+  const rows = m.joinRows([{ conversation_id: "c-1", contact: {}, lead: {} }], [manualCase()]);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].case, null);
+});
+test("manual: route r:<uuid>, tab ?s=rucni, junk refused", () => {
+  assert.equal(m.isManualId("r:" + CID), true);
+  assert.equal(m.isManualId("r:../x"), false);
+  assert.equal(m.isManualId(CID), false);
+  assert.deepEqual(m.parseRoute(`?s=rucni&id=r:${CID}`), { view: "case", id: "r:" + CID, status: "rucni", box: "" });
+  assert.equal(m.parseRoute("?id=r:abc").id, "");
+  assert.equal(m.hrefFor({ view: "case", id: "r:" + CID, status: "rucni" }), `/china/?s=rucni&id=r%3A${CID}`);
+});
+test("manual: red flag from cn_cases.needs_*, Riješeno hides it, filter Ručni upiti", () => {
+  const now = new Date("2026-12-10T13:00:00Z").getTime();
+  const flagged = m.manualRows([manualCase({ needs_tadija: true, needs_reason: "Tvornica traži odluku o boji.", needs_since: "2026-12-10T11:00:00Z", needs_source: "agent-ponude" })])[0];
+  const n = m.needsReaction(flagged, { now });
+  assert.equal(n.reason, "Tvornica traži odluku o boji.");
+  assert.equal(n.source, "agent-ponude");
+  assert.equal(m.needsReaction(m.manualRows([manualCase({ needs_tadija: true })])[0], { now }).reason, "Agent za ponude čeka tvoju odluku.");
+  const solved = m.manualRows([manualCase({ needs_tadija: false, needs_resolved_at: "2026-12-10T12:30:00Z" })])[0];
+  assert.equal(m.needsReaction(solved, { now }), null);
+  const rows = m.withNeeds([flagged, { kind: "wa", id: "a", name: "A", status: "spreman", last_at: "2026-12-10T10:00:00Z", flag: {}, lead: {} }], { now });
+  assert.deepEqual(m.filterRows(rows, { status: m.MANUAL }).map(r => r.id), ["r:" + CID]);
+  assert.deepEqual(m.filterRows(rows, { status: m.REACT }).map(r => r.id), ["r:" + CID]);
+});
+test("manual: 72 h without a confirmed price also flags a manual case", () => {
+  const now = new Date("2026-12-14T12:00:00Z").getTime();
+  const r = m.withNeeds(m.manualRows([manualCase()]), { confirmedCases: new Set(), now })[0];
+  assert.match(r.needs.reason, /72 h/);
+  assert.equal(m.withNeeds(m.manualRows([manualCase()]), { confirmedCases: new Set([CID]), now })[0].needs, null);
+});
+test("manual: dnevnik texts (opened, flag raised / solved), no WhatsApp first contact", () => {
+  assert.equal(m.describeLog({ entity: "cn_cases", action: "insert", detail: { kind: "rucni", client_label: "Panorama Hills" } }), "Ručni upit otvoren: Panorama Hills");
+  assert.equal(m.describeLog({ entity: "cn_cases", action: "update", detail: { needs_tadija: { prije: false, poslije: true }, needs_reason: { prije: null, poslije: "Boja?" } } }), "Crvena zastavica: Boja?");
+  assert.equal(m.describeLog({ entity: "cn_cases", action: "update", detail: { needs_tadija: { prije: true, poslije: false }, needs_resolved_at: { prije: null, poslije: "x" } } }), "Zastavica označena riješeno");
+  const ev = m.timeline({ manual: true, created_at: "2026-12-10T10:00:00Z", lead: {} }, []);
+  assert.equal(ev.length, 0);
+});

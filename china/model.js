@@ -106,6 +106,52 @@ export function mergeTimeline(messages = [], emails = []) {
   ].filter(x => x.at).sort((a, b) => String(a.at).localeCompare(String(b.at)));
 }
 
+// ---------- "Treba tvoju reakciju" (red flag, 10.12.) ----------
+/** Hours without a confirmed seller price before a new case asks for Tadija (agent-ponude could not confirm). */
+export const NO_PRICE_HOURS = 72;
+const after = (a, b) => !b || String(a) > String(b);
+/**
+ * Why a client needs Tadija now, newest rule first. One place for the explicit flag (router / agent-ponude write
+ * wa_conversations.needs_*) and the rules the Hub sees itself in the data. "Riješeno" sets flag.resolved_at,
+ * which hides every derived reason that started before it; a new event after that raises the flag again.
+ * Returns null or { reason, since, source, reasons: [...] }.
+ */
+export function needsReaction(row, { confirmedCases = null, now = Date.now() } = {}) {
+  if (!row || row.kind === "mail") return null;
+  const f = row.flag || {}, l = row.lead || {}, solved = f.resolved_at || null;
+  const out = [];
+  if (f.on) out.push({ reason: f.reason || "AI ne zna kako dalje i čeka tvoju odluku.", since: f.since || row.last_at, source: f.source || "router" });
+  const closed = ["placeno", "isporuceno", "izgubljen"].includes(row.status);
+  if (!closed && l.handover && after(l.updated_at || row.last_at, solved))
+    out.push({ reason: l.handover_reason ? `AI je predao razgovor: ${l.handover_reason}` : "AI je predao razgovor timu.", since: l.updated_at || row.last_at, source: "router" });
+  if (!closed && l.offer_status === "draft_ready" && after(l.offer_queued_at || l.updated_at, solved))
+    out.push({ reason: "Ponuda je spremna i čeka tvoje odobrenje.", since: l.offer_queued_at || l.updated_at || row.last_at, source: "agent-ponude" });
+  if (!closed && confirmedCases && row.case && row.status === "novi" && !l.offer_sent_at && !confirmedCases.has(row.case.id)) {
+    const start = row.case.created_at || row.created_at;
+    const due = start ? new Date(new Date(start).getTime() + NO_PRICE_HOURS * 3600000).toISOString() : null;
+    if (due && new Date(due).getTime() <= now && after(due, solved))
+      out.push({ reason: `Već ${NO_PRICE_HOURS} h nema nijedne potvrđene cijene prodavača.`, since: due, source: "hub" });
+  }
+  if (!out.length) return null;
+  out.sort((a, b) => String(b.since || "").localeCompare(String(a.since || "")));
+  return { ...out[0], reasons: out };
+}
+/** Case ids that have at least one POTVRĐENO quote. Rows: { case_id, note }. */
+export function confirmedCaseIds(quotes = []) {
+  return new Set(quotes.filter(q => confidence(q) === "potvrdeno").map(q => q.case_id));
+}
+/** Adds `needs` to every row (null when nothing waits for Tadija). */
+export function withNeeds(rows, opts = {}) {
+  return rows.map(r => ({ ...r, needs: needsReaction(r, opts) }));
+}
+/** Flagged first (oldest wait first, it waited longest), then the usual newest-contact order. */
+export function sortNeedsFirst(rows) {
+  return [...rows].sort((a, b) => (b.needs ? 1 : 0) - (a.needs ? 1 : 0)
+    || (a.needs && b.needs ? String(a.needs.since || "").localeCompare(String(b.needs.since || "")) : 0)
+    || String(b.last_at || "").localeCompare(String(a.last_at || "")));
+}
+export const COMMENT_KINDS = { komentar: "Komentar", uputa: "Uputa AI-u" };
+
 export function statusCounts(rows) {
   const out = Object.fromEntries(STATUS_IDS.map(id => [id, 0]));
   for (const r of rows) if (r.status in out) out[r.status]++;
@@ -114,9 +160,9 @@ export function statusCounts(rows) {
 
 export function filterRows(rows, { status = "", q = "" } = {}) {
   const needle = q.trim().toLowerCase();
-  return rows.filter(r => (!status || r.status === status) &&
-    (!needle || [r.name, r.phone, r.country, r.product, r.contact && r.contact.email, r.mail && r.mail.last_subject].some(v => String(v || "").toLowerCase().includes(needle))))
-    .sort((a, b) => String(b.last_at || "").localeCompare(String(a.last_at || "")));
+  // Clients that wait for Tadija always come first (red flag), see sortNeedsFirst.
+  return sortNeedsFirst(rows.filter(r => (!status || (status === REACT ? !!r.needs : r.status === status)) &&
+    (!needle || [r.name, r.phone, r.country, r.product, r.contact && r.contact.email, r.mail && r.mail.last_subject].some(v => String(v || "").toLowerCase().includes(needle)))));
 }
 
 // ---------- Emailovi: tadija@ · team@ · sourcing@ (read-only log, metadata + short summary) ----------
@@ -171,6 +217,8 @@ export function filterMails(list, q = "") {
   return list.filter(m => [m.subject, m.summary, m.counterpart_email, m.counterpart_name].some(v => String(v || "").toLowerCase().includes(n)));
 }
 
+/** Filter "Treba moju reakciju" (?s=reakcija), in the case file and in Upiti. */
+export const REACT = "reakcija";
 /** /china/ = case file, ?v=upiti = all leads, ?v=dobavljaci, ?v=emailovi[&m=box]; ?id=<conversation> opens one case. */
 const VIEWS = ["upiti", "dobavljaci", "emailovi"];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -180,7 +228,7 @@ export function parseRoute(search) {
   const v = p.get("v");
   const view = VIEWS.includes(v) ? v : "case";
   const box = MAILBOX_IDS.includes(p.get("m")) ? p.get("m") : "";
-  return { view, id: UUID.test(id) || /^demo-/.test(id) || isMailId(id) ? id : "", status: STATUS_IDS.includes(p.get("s")) ? p.get("s") : "", box };
+  return { view, id: UUID.test(id) || /^demo-/.test(id) || isMailId(id) ? id : "", status: STATUS_IDS.includes(p.get("s")) || p.get("s") === REACT ? p.get("s") : "", box };
 }
 export function hrefFor({ view = "case", id = "", status = "", box = "" } = {}) {
   const p = new URLSearchParams();

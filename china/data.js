@@ -5,6 +5,8 @@
 import { hubDb, previewMode, accessToken } from "/auth.js";
 
 const READ_FN = "/sbc/hub-china-read";
+// The only Hub writes into tadex-clients: clear the red flag, save a comment / AI instruction (admin-checked server-side).
+const WRITE_FN = "/sbc/hub-china-write";
 
 // The WhatsApp AI writes "unknown" / "n/a" for fields it does not know yet; show them as empty.
 const BLANK = /^(unknown|n\/?a|none|null|-|—|nepoznato)$/i;
@@ -28,8 +30,20 @@ function real() {
     if (!r.ok) throw new Error(`WhatsApp podaci: ${r.status}`);
     return r.json();
   }
+  async function waWrite(payload) {
+    const token = await accessToken();
+    if (!token) throw Object.assign(new Error("Unauthorized"), { code: "401" });
+    const r = await fetch(WRITE_FN, { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify(payload), cache: "no-store" });
+    if (r.status === 403 || r.status === 401) throw Object.assign(new Error("permission denied"), { code: "42501" });
+    if (!r.ok) throw new Error(`WhatsApp podaci: ${r.status}`);
+    return r.json();
+  }
   return {
     demo: false,
+    async resolveFlag(conversationId) { await waWrite({ action: "resolve", id: conversationId }); },
+    async addComment(conversationId, { kind, body, resolve = false }) { return (await waWrite({ action: "comment", id: conversationId, kind, body, resolve })).comment; },
+    // For the 72 h "no confirmed price" rule: which cases already have a POTVRĐENO quote.
+    async listQuoteNotes() { return must(await (await db()).from("cn_quotes").select("case_id, note").limit(20000)); },
     async listLeads() { return (await this.listInbox()).leads; },
     // WhatsApp leads + team@ mail grouped per client address (metadata + short summary only).
     async listInbox() { const r = await wa({ view: "leads" }); return { leads: (r.leads || []).map(cleanLead), mail: r.mail || [] }; },
@@ -98,12 +112,14 @@ function demo() {
       lead: { segment: "e-commerce", budget_range: "5.000+ EUR", urgency: "2 mjeseca", country: "Njemačka", product: "Svjetleći kamenčići 14 mm", quantity: "50 kg", language: "en", score: 74,
         summary: "Online shop za dekor. Traži svjetleće kamenčiće (stroncij-aluminat), 50 kg, više boja. Dogovorena cijena, čeka predračun.",
         offer_status: "sent", offer_sent_at: iso(150), agreed_price: "2.950 EUR", payment_ready_at: iso(26), updated_at: iso(26) } },
-    { conversation_id: conv(3), conv_status: "ai", created_at: iso(60), last_inbound_at: iso(5), last_outbound_at: iso(5),
+    { conversation_id: conv(3), conv_status: "ai", created_at: iso(60),
+      flag: { on: true, reason: "Kupac pita može li doći u Yiwu 15. 1. i treba li mu pomoć s vizom (DOLAZAK).", since: iso(4), source: "router", resolved_at: null }, last_inbound_at: iso(5), last_outbound_at: iso(5),
       contact: { wa_id: "+387 61 000 0003", full_name: "Emir Test", country: "BiH", source: "TikTok" },
       lead: { product: "Autići od kockica (generički)", quantity: "500 kutija", country: "BiH", score: 55, summary: "Igračke za radnju. Ponuda poslana, razmišlja.", offer_status: "sent", offer_sent_at: iso(30) } },
     { conversation_id: conv(4), conv_status: "ai", created_at: iso(9), last_inbound_at: iso(8), last_outbound_at: iso(8),
       contact: { wa_id: "+43 660 000 0004", profile_name: "Lena", country: "Austrija", source: "Facebook" },
-      lead: { product: "Bežični kontroleri PC", quantity: "", score: 30, summary: "Tek se javila, AI pita za količinu i email." } },
+      lead: { product: "Bežični kontroleri PC", quantity: "", score: 30, summary: "Tek se javila, AI pita za količinu i email.",
+        handover: true, handover_reason: "traži uzorak poslan u Beč prije narudžbe", updated_at: iso(7) } },
     { conversation_id: conv(5), conv_status: "closed", created_at: iso(400), last_inbound_at: iso(300), last_outbound_at: iso(290),
       contact: { wa_id: "+382 68 000 0005", full_name: "Marko Uzorak", country: "Crna Gora" },
       lead: { product: "LED high bay", quantity: "100 kom", lost_at: iso(280), lost_reason: "našao lokalno" } },
@@ -155,7 +171,9 @@ function demo() {
     }
     return [...by.values()];
   };
-  const state = { cases: [], items: [], log: [], quotes: [], suppliers: [
+  const state = { cases: [], items: [], log: [], quotes: [], comments: [
+    { id: "demo-cm-1", conversation_id: conv(1), kind: "komentar", body: "Dobar kupac, R1 račun na firmu je OK.", author: "admin@example.com", resolved_flag: false, created_at: iso(50) },
+  ], suppliers: [
     { id: "demo-sup-1", name_cn: "义乌市示例五金商行", name_en: "Yiwu Primjer Hardware", uscc: "91330782MA2DEM001X", market: "Yiwu International Trade City, District 2", stand: "2-1-10001",
       category: "Okovi, šarke, klizači", contact_name: "Ms. Demo", phone: "+86 138 0000 0001", wechat: "demo_hardware", email: "sales@yiwu-primjer.example", note: "Izmišljen dobavljač za demo.",
       bank_holder: "Yiwu Primjer Hardware", bank_name: "Demo Bank Yiwu", bank_account: "6222 0000 0000 1111", bank_swift: "DEMOCNBJ", bank_status: "approved", bank_prev: null,
@@ -195,8 +213,19 @@ function demo() {
     { id: uid(), case_id: c2.id, item_id: it2.id, supplier_id: "demo-sup-2", price: 55, currency: "CNY", moq: 20, pcs_per_carton: null, carton_dims: "", carton_kg: null, lead_days: null,
       valid_until: null, fapiao: false, source: "1688", note: "OKVIRNO, cijena s 1688 liste", chosen: false, product_url: "https://www.1688.com/", image_url: null, created_at: iso(23) });
   state.log.push({ id: 900, at: iso(23), actor_email: "agent-ponude", entity: "cn_quotes", entity_id: null, case_id: c2.id, action: "insert", detail: { price: 68, currency: "CNY", note: "POTVRĐENO" } });
+  const flagOf = id => { const l = leads.find(x => x.conversation_id === id); if (!l.flag) l.flag = { on: false, reason: null, since: null, source: null, resolved_at: null }; return l.flag; };
   return {
     demo: true,
+    async resolveFlag(id) { Object.assign(flagOf(id), { on: false, resolved_at: new Date().toISOString() }); },
+    async addComment(id, { kind, body, resolve = false }) {
+      const text = String(body || "").trim();
+      if (!text || text.length > 2000 || !["komentar", "uputa"].includes(kind)) throw new Error("WhatsApp podaci: 400");
+      const c = { id: uid(), conversation_id: id, kind, body: text, author: "admin@example.com", resolved_flag: !!resolve, created_at: new Date().toISOString() };
+      state.comments.push(c);
+      if (resolve) await this.resolveFlag(id);
+      return structuredClone(c);
+    },
+    async listQuoteNotes() { return state.quotes.map(q => ({ case_id: q.case_id, note: q.note })); },
     async listLeads() { return structuredClone(leads); },
     async listInbox() { return { leads: structuredClone(leads), mail: groups() }; },
     async getCase(id) {
@@ -204,7 +233,8 @@ function demo() {
       if (!l) return null;
       const email = String(l.contact && l.contact.email || "").toLowerCase();
       return { ...structuredClone(l), messages: (messages[id] || []).map(([direction, author, body, h], i) => ({ id: i + 1, direction, author, body, created_at: iso(h), media: 0 })),
-        emails: structuredClone(mails.filter(m => email && m.counterpart_email === email).sort((a, b) => a.at.localeCompare(b.at))) };
+        emails: structuredClone(mails.filter(m => email && m.counterpart_email === email).sort((a, b) => a.at.localeCompare(b.at))),
+        comments: structuredClone(state.comments.filter(c => c.conversation_id === id)).sort((a, b) => b.created_at.localeCompare(a.created_at)) };
     },
     async getMail(email) {
       const list = mails.filter(m => m.counterpart_email === email).sort((a, b) => a.at.localeCompare(b.at));

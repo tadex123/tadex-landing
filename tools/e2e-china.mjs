@@ -5,7 +5,8 @@
  *  - Admin: picker + switch show TADEX CHINA, case file works (item, note, status, dnevnik), Upiti filters and search.
  *  - Direktor, operator, colleague without apps: no TADEX CHINA anywhere, /china/ says "Nemaš pristup" and loads no data.
  *  - Mobile 375 px: no sideways scrolling.
- *  - Server: hub-china-read refuses a request without a Hub admin token (403).
+ *  - Red flag "Treba tvoju reakciju" (tab first, reason, Riješeno) and Tadija's comment / AI instruction with history.
+ *  - Server: hub-china-read and hub-china-write refuse a request without a Hub admin token (403).
  *  - Unit tests: node --test china/
  * The database side (RLS is_admin on cn_*) is checked with supabase/tadex-china-rls-test.sql.
  * Report: e2e-report/china-latest.md, exit 1 if anything fails.
@@ -96,13 +97,14 @@ async function main() {
     must(!/CHINA/.test(t), "CHINA kvačica postoji");
   });
   await check("Admin", "case file: lista spremnih + dosje", async () => {
-    await a.goto(`${B}/china/?preview=admin`);
+    await a.goto(`${B}/china/?s=spreman&preview=admin`);
     await a.waitForSelector(".q-item");
     const n = await a.$$eval(".q-item", els => els.length);
     must(n === 2, `spremnih: ${n}`);
     await a.waitForSelector(".d-head h2");
     const secs = await a.$$eval(".d-sec h3", els => els.map(e => e.textContent));
-    must(secs.length === 8, `sekcija: ${secs.length}`);
+    must(secs.length === 9, `sekcija: ${secs.length}`);
+    must(/Tvoj komentar i uputa AI-u/.test(secs[0]), "komentar nije na vrhu dosjea");
     const t = await a.textContent(".kv");
     must(/Shanghai/.test(await a.textContent(".dossier")), "nema Shanghai vremena");
     return `${n} klijenta, ${secs.length} sekcija`;
@@ -132,6 +134,56 @@ async function main() {
     await a.waitForTimeout(300);
     const items = await a.textContent(".items");
     must(!/^Test/m.test(items) && !/Test\s+—/.test(items), "sačuvan artikl s krivom količinom");
+  });
+  // ---------- Red flag + comments (own page: demo data resets on every load) ----------
+  const f = await page("admin");
+  await check("Admin", "zastavica: tab „Treba moju reakciju” prvi, s brojačem i razlogom", async () => {
+    await f.goto(`${B}/china/?preview=admin`);
+    await f.waitForSelector(".q-item");
+    const tab = await f.textContent('.seg a[aria-selected="true"]');
+    must(/Treba moju reakciju\s*2/.test(tab), `tab: ${tab}`);
+    const items = await f.$$eval(".q-item", els => els.map(e => e.textContent.replace(/\s+/g, " ")));
+    must(items.length === 2 && items.every(t => /AI je predao|DOLAZAK/.test(t)), `stavke: ${items.join(" | ")}`);
+    must(/Lena/.test(items[0]) && /Emir Test/.test(items[1]), "najduže čekanje nije prvo");
+    await f.waitForSelector(".need-box");
+    must(/Treba tvoju reakciju/i.test(await f.textContent(".need-box .nb-k")), "nema zastavice na vrhu dosjea");
+    return `${items.length} klijenta čekaju`;
+  });
+  await check("Admin", "uputa AI-u + Riješeno → zastavica nestaje, historija ostaje", async () => {
+    await f.goto(`${B}/china/?id=demo-3&s=reakcija&preview=admin`);
+    await f.waitForSelector(".need-box");
+    must(/CET · .*Shanghai/.test(await f.textContent(".need-box")), "zastavica bez CET/Shanghai");
+    await f.fill("#cm-body", "E2E uputa: ponudi termin 16. 1. u 10 h");
+    must(await f.isChecked('#cm-form [name="resolve"]'), "riješeno nije uključeno");
+    await f.click("#cm-form button[type=submit]");
+    await f.waitForFunction(() => /E2E uputa/.test(document.querySelector(".cm-list")?.textContent || ""));
+    must(!(await f.$(".need-box")), "zastavica i dalje stoji");
+    const li = await f.textContent(".cm-list li");
+    must(/Uputa AI-u · riješeno/.test(li) && /Shanghai/.test(li), `historija: ${li}`);
+    const tab = await f.textContent(".t-react");
+    must(/1$/.test(tab.trim()), `brojač: ${tab}`);
+  });
+  await check("Admin", "dugme Riješeno + komentar bez zastavice", async () => {
+    await f.goto(`${B}/china/?id=demo-4&s=reakcija&preview=admin`);
+    await f.waitForSelector("#resolve");
+    await f.click("#resolve");
+    await f.waitForFunction(() => !document.querySelector(".need-box"));
+    await f.click('#cm-form [value="komentar"]');
+    must(!(await f.$('#cm-form [name="resolve"]')), "kvačica riješeno bez zastavice");
+    await f.fill("#cm-body", "E2E komentar");
+    await f.click("#cm-form button[type=submit]");
+    await f.waitForFunction(() => /E2E komentar/.test(document.querySelector(".cm-list")?.textContent || ""));
+    const left = await f.$$eval(".q-item", els => els.map(e => e.textContent));
+    must(left.length === 1 && /Emir Test/.test(left[0]), `ostalo: ${left.length}`);
+  });
+  await check("Admin", "upiti: filter „Treba moju reakciju”", async () => {
+    await f.goto(`${B}/china/?v=upiti&preview=admin`);
+    await f.waitForSelector("#rows tr");
+    must(/Treba moju reakciju\s*2/.test(await f.textContent(".react-chip")), "brojač na Upitima");
+    await f.click(".react-chip");
+    await f.waitForURL(/s=reakcija/);
+    const n = await f.$$eval("#rows tr", els => els.length);
+    must(n === 2 && /AI je predao|DOLAZAK/.test(await f.textContent("#rows")), `redova: ${n}`);
   });
   // ---------- F2: dobavljači, račun, EXW, kalkulacija (one page load: demo data lives in memory) ----------
   await check("Admin F2", "novi dobavljač s računom → čeka odobrenje", async () => {
@@ -173,6 +225,8 @@ async function main() {
   await check("Admin F2", "EXW ponude po artiklu + kalkulacija 10 % / QC 5 %", async () => {
     await a.click('.tabs a[data-tab="case"]');
     await a.waitForSelector(".q-item");
+    await a.click('.seg a[data-status="spreman"]'); // the tab opens on "Treba moju reakciju" while something waits
+    await a.waitForSelector('.q-item[data-id="demo-1"]');
     await a.click('.q-item[data-id="demo-1"]');
     await a.waitForSelector("#add-item");
     await a.fill('#add-item [name="product"]', "Šarke E2E");
@@ -216,6 +270,8 @@ async function main() {
     await a.click("#sup-form button[type=submit]");
     await a.waitForSelector(".bank-warn");
     await a.click('.tabs a[data-tab="case"]');
+    await a.waitForSelector(".q-item");
+    await a.click('.seg a[data-status="spreman"]');
     await a.click('.q-item[data-id="demo-1"]');
     await a.waitForSelector(".warns");
     must(/račun dobavljača E2E Hinges Co.*nije odobren/.test(await a.textContent(".warns")), "nema upozorenja");
@@ -425,7 +481,7 @@ async function main() {
 
   // ---------- mobile ----------
   const m = await page("admin", { mobile: true });
-  for (const url of ["/china/", "/china/?id=demo-1", "/china/?v=upiti", "/china/?v=dobavljaci", "/china/?v=dobavljaci&id=demo-sup-2", "/china/?id=mail:petra@example.org", "/china/?v=emailovi", "/china/?v=emailovi&m=sourcing", "/"]) {
+  for (const url of ["/china/", "/china/?id=demo-1", "/china/?id=demo-3&s=reakcija", "/china/?v=upiti&s=reakcija", "/china/?v=upiti", "/china/?v=dobavljaci", "/china/?v=dobavljaci&id=demo-sup-2", "/china/?id=mail:petra@example.org", "/china/?v=emailovi", "/china/?v=emailovi&m=sourcing", "/"]) {
     await check("Mobitel 375", `bez širenja: ${url}`, async () => {
       await m.goto(`${B}${url}${url.includes("?") ? "&" : "?"}preview=admin`);
       await m.waitForTimeout(500);
@@ -441,7 +497,10 @@ async function main() {
       must(r.status === 403, `status ${r.status}`);
       const r2 = await fetch("https://cidbkyevvuqnxjzewevo.supabase.co/functions/v1/hub-china-read?view=leads", { headers: { Authorization: "Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ4In0.x" }, signal: AbortSignal.timeout(15000) });
       must(r2.status === 403, `lažni token: ${r2.status}`);
-      return "403 / 403";
+      const w = await fetch("https://cidbkyevvuqnxjzewevo.supabase.co/functions/v1/hub-china-write", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "resolve", id: "00000000-0000-0000-0000-000000000000" }), signal: AbortSignal.timeout(15000) });
+      must(w.status === 403, `hub-china-write: ${w.status}`);
+      return "403 / 403 / write 403";
     } catch (e) {
       if (/fetch failed|timeout|ENOTFOUND/i.test(String(e && e.message))) { record("Server", "hub-china-read (mreža)", "WARN", "nema mreže, preskočeno"); return "preskočeno"; }
       throw e;

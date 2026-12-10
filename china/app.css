@@ -490,3 +490,51 @@ textarea{resize:vertical;min-height:84px;line-height:1.5}
   .sq-table td{border:0;padding:2px 0;display:flex;gap:10px}
   .sq-table td::before{content:attr(data-k);flex:0 0 70px;font-size:.72rem;font-weight:800;color:var(--ink-3)}
 }
+
+/* ---------- "Treba tvoju reakciju" (red flag) + Tadijin komentar / uputa AI-u (10.12.) ---------- */
+.seg-4{display:grid;grid-template-columns:repeat(3,1fr)}
+.seg-4 a.t-react{grid-column:1 / -1}
+.seg a svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+.seg a.t-react.hot{color:var(--red-d)}
+.seg a.t-react.hot b{background:var(--red);color:#fff}
+.q-item.flagged{border-color:#f1c4c8;box-shadow:inset 3px 0 0 var(--red)}
+.q-item.flagged.on{border-color:var(--red)}
+.q-need{display:flex;gap:6px;align-items:flex-start;font-size:.84rem;line-height:1.35;font-weight:600;color:var(--red-d)}
+.q-need svg,.flag-dot svg,.react-chip svg,.need-box svg,.note-sec h3 svg{width:14px;height:14px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+.q-need svg{margin-top:2px}
+.flag-dot{display:inline-flex;vertical-align:-2px;margin-right:6px;color:var(--red)}
+.t-need{display:block;margin-top:3px;font-size:.82rem;font-weight:600;color:var(--red-d);line-height:1.35}
+.react-chip{display:inline-flex;align-items:center;gap:6px;padding:8px 12px;border-radius:999px;border:1px solid var(--line-2);background:#fff;color:var(--ink-2);font-weight:700;font-size:.85rem;text-decoration:none;transition:border-color .2s,background .2s}
+.react-chip b{font-weight:800;font-size:.75rem;min-width:20px;text-align:center;padding:1px 6px;border-radius:999px;background:rgba(12,22,58,.08)}
+.react-chip.hot{color:var(--red-d);border-color:#f1c4c8}
+.react-chip.hot b{background:var(--red);color:#fff}
+.react-chip[aria-current="true"]{background:var(--red-l);border-color:var(--red)}
+.need-box{display:grid;grid-template-columns:1fr auto;gap:10px 18px;align-items:start;margin-top:22px;padding:16px 18px;border-radius:14px;background:var(--red-l);border:1px solid #f1c4c8;box-shadow:inset 4px 0 0 var(--red)}
+.nb-k{grid-column:1 / -1;display:flex;align-items:center;gap:7px;margin:0;font-size:.72rem;font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:var(--red)}
+.need-box ul{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:10px}
+.need-box li p{margin:0;font-weight:650;color:var(--ink);line-height:1.4}
+.need-box li span{font-size:.8rem;color:var(--ink-2)}
+.need-box .btn{align-self:end;white-space:nowrap}
+.need-box .btn svg{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:2.4}
+.note-sec h3 span{display:inline-flex;align-self:center}
+.cm-form{display:flex;flex-direction:column;gap:10px}
+.cm-kind{display:flex;flex-wrap:wrap;gap:8px;margin:0;padding:0;border:0}
+.cm-kind label{flex:1 1 220px;display:flex;flex-wrap:wrap;align-items:center;align-content:flex-start;gap:4px 8px;padding:10px 12px;border:1px solid var(--line-2);border-radius:10px;background:#fff;font-weight:700;font-size:.92rem;cursor:pointer;transition:border-color .2s,background .2s}
+.cm-kind label:has(input:checked){border-color:var(--red);background:var(--red-l)}
+.cm-kind input{width:16px;height:16px;min-height:0;margin:0;accent-color:var(--red)}
+.cm-kind small{flex-basis:100%;padding-left:24px;font-weight:500;font-size:.8rem;color:var(--ink-2)}
+.cm-foot{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.cm-foot .chk{display:inline-flex;align-items:center;gap:8px;font-size:.9rem;font-weight:600}
+.cm-foot .chk input{width:18px;height:18px;min-height:0;accent-color:var(--red)}
+.cm-form .hint{margin:0;font-size:.82rem}
+.cm-list{margin:16px 0 0;padding:0;list-style:none;display:flex;flex-direction:column;gap:8px}
+.cm-list li{padding:10px 14px;border-radius:10px;background:#fff;border:1px solid var(--line)}
+.cm-list li.cm-uputa{border-left:3px solid var(--red)}
+.cm-list li.cm-komentar{border-left:3px solid var(--gold)}
+.cm-k{font-size:.72rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-2)}
+.cm-list p{margin:3px 0;white-space:pre-wrap;overflow-wrap:anywhere}
+.cm-list time{font-size:.8rem;color:var(--ink-3)}
+@media (max-width:720px){
+  .need-box{grid-template-columns:1fr}
+  .need-box .btn{width:100%}
+}

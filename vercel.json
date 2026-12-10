@@ -22,6 +22,10 @@
       "destination": "https://cidbkyevvuqnxjzewevo.supabase.co/functions/v1/hub-china-read"
     },
     {
+      "source": "/sbc/hub-china-write",
+      "destination": "https://cidbkyevvuqnxjzewevo.supabase.co/functions/v1/hub-china-write"
+    },
+    {
       "source": "/sb/:path*",
       "destination": "https://ichcxptnnzakwzlmixvk.supabase.co/:path*"
     },

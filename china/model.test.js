@@ -237,3 +237,42 @@ test("Dobavljači: one directory, sources, filters, duplicates, history", () => 
   assert.deepEqual(h.quotes.map(q => q.id), [2, 4, 3, 1]);
   assert.deepEqual(h.cases.map(c => [c.conversation_id, c.products, c.chosen]), [["k1", ["Klizači", "Šarke"], true], ["k2", ["Lampe"], false]]);
 });
+
+// ---------- "Treba tvoju reakciju" (10.12.) ----------
+test("needsReaction: explicit flag from router / agent-ponude", () => {
+  const r = { kind: "wa", status: "ponuda", last_at: "2026-12-10T08:00:00Z", flag: { on: true, reason: "DOLAZAK: kupac dolazi 15. 1.", since: "2026-12-10T07:00:00Z", source: "router" }, lead: {} };
+  const n = m.needsReaction(r);
+  assert.equal(n.reason, "DOLAZAK: kupac dolazi 15. 1.");
+  assert.equal(n.source, "router");
+  assert.equal(m.needsReaction({ ...r, flag: { on: false } }), null);
+  assert.equal(m.needsReaction({ kind: "mail", flag: { on: true } }), null);
+});
+test("needsReaction: handover and draft offer, hidden after Riješeno until something new happens", () => {
+  const base = { kind: "wa", status: "novi", last_at: "2026-12-10T08:00:00Z", flag: { on: false, resolved_at: null } };
+  const h = { ...base, lead: { handover: true, handover_reason: "traži uzorak", updated_at: "2026-12-10T07:00:00Z" } };
+  assert.match(m.needsReaction(h).reason, /predao razgovor: traži uzorak/);
+  assert.equal(m.needsReaction({ ...h, flag: { on: false, resolved_at: "2026-12-10T07:30:00Z" } }), null);
+  assert.ok(m.needsReaction({ ...h, flag: { on: false, resolved_at: "2026-12-10T06:00:00Z" } }));
+  const d = { ...base, lead: { offer_status: "draft_ready", offer_queued_at: "2026-12-10T05:00:00Z" } };
+  assert.match(m.needsReaction(d).reason, /čeka tvoje odobrenje/);
+  assert.equal(m.needsReaction({ ...d, status: "placeno" }), null);
+});
+test("needsReaction: no confirmed seller price for 72 h", () => {
+  const now = Date.parse("2026-12-10T12:00:00Z");
+  const r = { kind: "wa", status: "novi", flag: {}, lead: { product: "Šarke" }, case: { id: "c1", created_at: "2026-12-07T10:00:00Z" } };
+  assert.match(m.needsReaction(r, { confirmedCases: new Set(), now }).reason, /72 h/);
+  assert.equal(m.needsReaction(r, { confirmedCases: m.confirmedCaseIds([{ case_id: "c1", note: "POTVRĐENO yiwugo" }]), now }), null);
+  assert.equal(m.needsReaction({ ...r, case: { id: "c1", created_at: "2026-12-09T10:00:00Z" } }, { confirmedCases: new Set(), now }), null);
+  assert.equal(m.needsReaction(r, { confirmedCases: null, now }), null, "unknown quotes: no guess");
+});
+test("filterRows: flagged first, oldest wait first; ?s=reakcija keeps only them", () => {
+  const rows = m.withNeeds([
+    { kind: "wa", id: "a", name: "A", status: "spreman", last_at: "2026-12-10T10:00:00Z", flag: {}, lead: {} },
+    { kind: "wa", id: "b", name: "B", status: "novi", last_at: "2026-12-09T10:00:00Z", flag: { on: true, reason: "x", since: "2026-12-09T09:00:00Z" }, lead: {} },
+    { kind: "wa", id: "c", name: "C", status: "ponuda", last_at: "2026-12-10T11:00:00Z", flag: { on: true, reason: "y", since: "2026-12-10T09:00:00Z" }, lead: {} },
+  ]);
+  assert.deepEqual(m.filterRows(rows).map(r => r.id), ["b", "c", "a"]);
+  assert.deepEqual(m.filterRows(rows, { status: m.REACT }).map(r => r.id), ["b", "c"]);
+  assert.equal(m.parseRoute("?s=reakcija").status, "reakcija");
+  assert.equal(m.hrefFor({ view: "case", status: "reakcija" }), "/china/?s=reakcija");
+});

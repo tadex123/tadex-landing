@@ -1,6 +1,8 @@
 // TADEX Hub · TADEX CHINA: read-only access to the WhatsApp +1 data and the mail log of tadija@, team@ and sourcing@
 // (project tadex-clients). Upiti/dossiers see only team@ mails with clients; the "Emailovi" tab (view=emails) sees all three.
 // Deployed in tadex-clients (it reads its own DB with the built-in service role key, which never leaves the server).
+// Since 10.12. it also returns the red flag "Treba tvoju reakciju" (wa_conversations.needs_*) and, per case,
+// Tadija's comment history (wa_tadija_comments); hub-china-write is the only writer of those from the Hub.
 // Caller = TADEX Hub browser with a tadex-hub session token. We verify that token against tadex-hub and
 // require profiles.is_admin = true (only Tadija). Anything else gets 401/403. This function never writes.
 // The Hub reaches it through the same-origin proxy /sbc/functions/v1/hub-china-read (vercel.json), so it works from China.
@@ -41,6 +43,7 @@ async function hubAdmin(req: Request): Promise<{ id: string; email: string } | n
   return prof?.is_admin === true && prof?.approved === true ? { id: user.id, email: user.email } : null;
 }
 
+const FLAG = "needs_tadija,needs_reason,needs_since,needs_source,needs_resolved_at";
 const CONTACT = "id,wa_id,profile_name,full_name,email,country,city,source,newsletter_consent,created_at";
 const LEAD = "segment,budget_range,urgency,shipping,country,product,quantity,language,score,route,summary,handover,handover_reason,offer_status,offer_queued_at,offer_sent_at,offer_note,agreed_price,payment_ready_at,lost_reason,lost_at,updated_at";
 
@@ -87,6 +90,10 @@ function shape(c: any) {
     last_outbound_at: c.last_outbound_at,
     contact: c.wa_contacts || null,
     lead: lead || null,
+    flag: {
+      on: c.needs_tadija === true, reason: c.needs_reason || null, since: c.needs_since || null,
+      source: c.needs_source || null, resolved_at: c.needs_resolved_at || null,
+    },
   };
 }
 
@@ -102,7 +109,7 @@ Deno.serve(async (req) => {
   try {
     if (view === "leads") {
       const { data, error } = await db.from("wa_conversations")
-        .select(`id,status,created_at,last_inbound_at,last_outbound_at,wa_contacts(${CONTACT}),wa_leads(${LEAD})`)
+        .select(`id,status,created_at,last_inbound_at,last_outbound_at,${FLAG},wa_contacts(${CONTACT}),wa_leads(${LEAD})`)
         .order("last_inbound_at", { ascending: false, nullsFirst: false }).limit(1000);
       if (error) throw error;
       const { data: mails, error: em } = await clientMail(db.from("team_emails").select(MAIL_COLS))
@@ -114,7 +121,7 @@ Deno.serve(async (req) => {
       const id = url.searchParams.get("id") || "";
       if (!UUID.test(id)) return json(req, 400, { error: "id" });
       const { data: c, error } = await db.from("wa_conversations")
-        .select(`id,status,created_at,last_inbound_at,last_outbound_at,wa_contacts(${CONTACT}),wa_leads(${LEAD})`)
+        .select(`id,status,created_at,last_inbound_at,last_outbound_at,${FLAG},wa_contacts(${CONTACT}),wa_leads(${LEAD})`)
         .eq("id", id).maybeSingle();
       if (error) throw error;
       if (!c) return json(req, 404, { error: "not_found" });
@@ -133,7 +140,11 @@ Deno.serve(async (req) => {
         : k?.id ? mq.eq("contact_id", k.id) : mq.eq("counterpart_email", "-");
       const { data: mails, error: e3 } = await mq;
       if (e3) throw e3;
-      return json(req, 200, { case: { ...shape(c), messages, emails: (mails || []).map(mailOut) } });
+      const { data: notes, error: e4 } = await db.from("wa_tadija_comments")
+        .select("id,kind,body,author,resolved_flag,created_at").eq("conversation_id", id)
+        .order("created_at", { ascending: false }).limit(200);
+      if (e4) throw e4;
+      return json(req, 200, { case: { ...shape(c), messages, emails: (mails || []).map(mailOut), comments: notes || [] } });
     }
     if (view === "mail") {
       const addr = String(url.searchParams.get("email") || "").trim().toLowerCase();

@@ -133,7 +133,7 @@ const after = (a, b) => !b || String(a) > String(b);
  * which hides every derived reason that started before it; a new event after that raises the flag again.
  * Returns null or { reason, since, source, reasons: [...] }.
  */
-export function needsReaction(row, { confirmedCases = null, now = Date.now() } = {}) {
+export function needsReaction(row, { confirmedCases = null, pendingOffers = null, now = Date.now() } = {}) {
   if (!row || row.kind === "mail") return null;
   const f = row.flag || {}, l = row.lead || {}, solved = f.resolved_at || null;
   const out = [];
@@ -149,6 +149,8 @@ export function needsReaction(row, { confirmedCases = null, now = Date.now() } =
     if (due && new Date(due).getTime() <= now && after(due, solved))
       out.push({ reason: `Već ${NO_PRICE_HOURS} h nema nijedne potvrđene cijene prodavača.`, since: due, source: "hub" });
   }
+  if (pendingOffers && row.case) for (const o of pendingOffers.get(row.case.id) || [])
+    out.push({ reason: `PDF ponuda ${o.number} čeka tvoj pregled prije slanja kupcu.`, since: o.created_at, source: "agent-ponude", offer: o.number });
   if (!out.length) return null;
   out.sort((a, b) => String(b.since || "").localeCompare(String(a.since || "")));
   return { ...out[0], reasons: out };
@@ -166,6 +168,37 @@ export function sortNeedsFirst(rows) {
   return [...rows].sort((a, b) => (b.needs ? 1 : 0) - (a.needs ? 1 : 0)
     || (a.needs && b.needs ? String(a.needs.since || "").localeCompare(String(b.needs.since || "")) : 0)
     || String(b.last_at || "").localeCompare(String(a.last_at || "")));
+}
+// ---------- PDF ponude kupcima (cn_offers): agent učita, Tadija odobri, tek onda agent šalje ----------
+export const OFFER_STATUS = { ceka_pregled: "Čeka tvoj pregled", odobreno: "Odobreno, agent šalje", vraceno: "Vraćeno na doradu", poslano: "Poslano kupcu" };
+export const offerStatusLabel = s => OFFER_STATUS[s] || s || "";
+/** case id -> offers waiting for review (oldest first). Rows: { case_id, number, created_at, status }. */
+export function pendingOfferMap(offers = []) {
+  const m = new Map();
+  for (const o of [...offers].filter(o => o.status === "ceka_pregled").sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)))) {
+    if (!m.has(o.case_id)) m.set(o.case_id, []);
+    m.get(o.case_id).push(o);
+  }
+  return m;
+}
+/** Only flags that "Riješeno" can clear; an offer waiting for review is cleared by Odobri / Vrati. */
+export const resolvableReasons = needs => (needs ? needs.reasons.filter(r => !r.offer) : []);
+/** Which review buttons an offer shows. */
+export function offerActions(o) {
+  if (!o) return [];
+  if (o.status === "ceka_pregled") return ["odobreno", "vraceno"];
+  if (o.status === "odobreno") return ["vraceno"];
+  return [];
+}
+/** Text that goes to cn_case_comments (kind uputa) so agent-ponude reads Tadija's decision. */
+export function offerReviewComment(o, decision, note = "") {
+  const n = String(note || "").trim();
+  const head = decision === "odobreno" ? `Ponuda ${o.number} ODOBRENA za slanje kupcu.` : `Ponuda ${o.number} VRAĆENA na doradu.`;
+  return (n ? `${head} ${n}` : head).slice(0, 2000);
+}
+export function fmtAmount(v, cur) {
+  if (v == null || v === "") return "—";
+  return `${Number(v).toLocaleString("hr-HR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${cur || ""}`.trim();
 }
 export const COMMENT_KINDS = { komentar: "Komentar", uputa: "Uputa AI-u" };
 
@@ -307,6 +340,12 @@ export function describeLog(e) {
   if (e.entity === "cn_cases" && d.needs_tadija) {
     if (d.needs_tadija.poslije === true) return `Crvena zastavica: ${(d.needs_reason && d.needs_reason.poslije) || "treba tvoju reakciju"}`;
     if (d.needs_tadija.poslije === false) return "Zastavica označena riješeno";
+  }
+  if (e.entity === "cn_offers") {
+    if (e.action === "insert") return `PDF ponuda ${d.number || ""} učitana, čeka tvoj pregled`.replace("  ", " ");
+    if (e.action === "delete") return `PDF ponuda ${d.number || ""} obrisana`.replace("  ", " ");
+    if (d.status) return `PDF ponuda: ${offerStatusLabel(d.status.poslije)}${d.review_note && d.review_note.poslije ? ` · „${d.review_note.poslije}”` : ""}`;
+    if (d.storage_path) return "PDF ponuda: nova verzija učitana";
   }
   if (e.entity === "cn_quotes") {
     if (e.action === "insert") return `EXW ponuda dodana: ${fmtPrice(d.price, d.currency)}/kom${confidence(d) === "potvrdeno" ? " · POTVRĐENO" : confidence(d) === "okvirno" ? " · OKVIRNO" : ""}${d.chosen ? " (izabrana)" : ""}`;

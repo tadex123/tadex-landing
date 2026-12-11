@@ -195,7 +195,7 @@ async function main() {
     await r.waitForSelector(".d-head h2");
     must(/Hotel Primjer/.test(await r.textContent(".d-head h2")) && /Ručni upit/.test(await r.textContent(".d-k")), "zaglavlje");
     const secs = await r.$$eval(".d-sec h3", els => els.map(e => e.textContent.trim()));
-    must(/uputa agentu za ponude/.test(secs[0]) && /Upit$/.test(secs[1]) && /Opis upita/.test(secs[2]), `sekcije: ${secs.slice(0, 3).join(" | ")}`);
+    must(/Ponude kupcu \(PDF\)/.test(secs[0]) && /uputa agentu za ponude/.test(secs[1]) && /Upit$/.test(secs[2]) && /Opis upita/.test(secs[3]), `sekcije: ${secs.slice(0, 4).join(" | ")}`);
     const txt = await r.textContent("#dossier");
     must(!/WhatsApp i team@|Newsletter|Ponuda s WhatsAppa/.test(txt), "WhatsApp dijelovi u ručnom upitu");
     must(/Ide Tadiji, nikad automatski kupcu/.test(txt), "nema napomene da ponuda ide Tadiji");
@@ -203,17 +203,46 @@ async function main() {
     const log = await r.textContent(".log");
     must(/Ručni upit otvoren: Hotel Primjer/.test(log) && !/Prvi kontakt na WhatsApp/.test(log), "dnevnik");
   });
-  await check("Admin ručni", "zastavica + uputa agentu + Riješeno", async () => {
+  await check("Admin ručni", "zastavica + uputa agentu + Riješeno (ponuda na pregledu ostaje)", async () => {
     await r.waitForSelector(".need-box");
     const nb = await r.textContent(".need-box");
-    must(/Tvornica traži odluku/.test(nb) && /Agent za ponude/.test(nb), "razlog zastavice");
+    must(/Tvornica traži odluku/.test(nb) && /Agent za ponude/.test(nb) && /PRO-TEST-0002 čeka tvoj pregled/.test(nb), "razlozi zastavice");
     await r.fill("#cm-body", "E2E uputa agentu: samo mat crna");
     must(await r.isChecked('#cm-form [name="resolve"]'), "riješeno nije uključeno");
     await r.click("#cm-form button[type=submit]");
     await r.waitForFunction(() => /E2E uputa agentu/.test(document.querySelector(".cm-list")?.textContent || ""));
-    must(!(await r.$(".need-box")), "zastavica i dalje stoji");
+    const left = await r.textContent(".need-box");
+    must(!/Tvornica traži/.test(left) && /PRO-TEST-0002/.test(left), "Riješeno je skinulo pogrešan razlog");
+    must(!(await r.$("#resolve")) && await r.$(".need-box .nb-go"), "ponudu ne skida Riješeno nego pregled");
     must(/Uputa agentu · riješeno/.test(await r.textContent(".cm-list li")), "historija");
     must(/Zastavica označena riješeno/.test(await r.textContent(".log")), "dnevnik bez riješeno");
+  });
+  await check("Admin ručni", "PDF ponuda: otvori, vrati bez komentara ne ide, odobri, vrati odobrenu", async () => {
+    must(await r.$$eval(".offer", els => els.length) === 1, "jedna ponuda");
+    must(/PRO-TEST-0002/.test(await r.textContent(".offer .of-top")) && /Čeka tvoj pregled/.test(await r.textContent(".of-st")), "status");
+    must(/7\.480,00 EUR/.test(await r.textContent(".of-kv")) && /Shanghai/.test(await r.textContent(".of-kv")), "iznos / vrijeme");
+    const href = await r.getAttribute(".of-open", "href");
+    must(/^blob:/.test(href) && (await r.getAttribute(".of-open", "target")) === "_blank", `link: ${href}`);
+    must(/^%PDF-/.test(await r.evaluate(u => fetch(u).then(x => x.text()), href)), "PDF");
+    await r.click(".of-form .of-back");
+    await r.waitForFunction(() => /Napiši agentu/.test(document.querySelector("#toast")?.textContent || ""));
+    must(/Čeka tvoj pregled/.test(await r.textContent(".of-st")), "vraćeno bez komentara");
+    await r.fill(".of-form textarea", "E2E: može, pošalji danas");
+    await r.click('.of-form button[value="odobreno"]');
+    await r.waitForFunction(() => /Odobreno/.test(document.querySelector(".of-st")?.textContent || ""));
+    must(!(await r.$(".need-box")), "zastavica nakon odobrenja");
+    must(/Ponuda PRO-TEST-0002 ODOBRENA za slanje kupcu\. E2E: može/.test(await r.textContent(".cm-list li")), "uputa agentu");
+    must(/PDF ponuda: Odobreno, agent šalje/.test(await r.textContent(".log")) && /PDF ponuda PRO-TEST-0002 učitana/.test(await r.textContent(".log")), "dnevnik");
+    must(!(await r.$('.of-form button[value="odobreno"]')) && await r.$(".of-form .of-back"), "odobrena ima samo Vrati");
+    await r.fill(".of-form textarea", "E2E: ipak dodaj CE certifikat");
+    await r.click(".of-form .of-back");
+    await r.waitForFunction(() => /Vraćeno/.test(document.querySelector(".of-st")?.textContent || ""));
+    must(/dodaj CE certifikat/.test(await r.textContent(".of-note")) && !(await r.$(".of-form")), "vraćena čeka agenta");
+  });
+  await check("Admin", "PDF ponuda poslana WhatsApp kupcu: samo pregled", async () => {
+    await f.goto(`${B}/china/?id=demo-2&preview=admin`);
+    await f.waitForSelector(".offer");
+    must(/Poslano kupcu/.test(await f.textContent(".of-st")) && /Poslana kupcu/.test(await f.textContent(".of-kv")) && !(await f.$(".of-form")), "poslana ponuda");
   });
   await check("Admin ručni", "novi ručni upit iz Huba + artikl + status ostaje u tabu", async () => {
     await r.click(".new-manual summary");

@@ -3,6 +3,7 @@
 //       Tadija's own additions in tadex-hub tables cn_cases, cn_case_items, cn_log (RLS is_admin; supabase/tadex-china.sql).
 // Preview (?preview=admin on a local server without config): in-memory demo data. All names/numbers are invented.
 import { hubDb, previewMode, accessToken } from "/auth.js";
+import { offerReviewComment } from "./model.js";
 
 const READ_FN = "/sbc/hub-china-read";
 // The only Hub writes into tadex-clients: clear the red flag, save a comment / AI instruction (admin-checked server-side).
@@ -20,6 +21,10 @@ export function cleanLead(row) {
 }
 
 /** Where a quote's case opens in the Hub: the WhatsApp conversation, or "r:<case id>" for a manual inquiry. */
+/** Private bucket with the PDF offers (supabase/tadex-china-offers.sql). Signed links live 15 min. */
+export const OFFER_BUCKET = "cn-ponude";
+const OFFER_URL_SECONDS = 900;
+
 const dossierOf = c => (!c ? null : c.conversation_id || (c.kind === "rucni" ? "r:" + c.id : null));
 
 function real() {
@@ -77,6 +82,20 @@ function real() {
       const c = must(await (await db()).from("cn_case_comments").insert({ case_id: caseId, kind, body: String(body || "").trim(), author, resolved_flag: !!resolve }).select().single());
       if (resolve) await this.resolveCaseFlag(caseId);
       return c;
+    },
+    // PDF ponude kupcima: agent-ponude uploads (service role), Tadija approves or sends back here; comment -> cn_case_comments (uputa).
+    async listPendingOffers() { return must(await (await db()).from("cn_offers").select("id, case_id, number, status, created_at").eq("status", "ceka_pregled").limit(2000)); },
+    async listOffers(caseId) { return must(await (await db()).from("cn_offers").select("*").eq("case_id", caseId).order("created_at", { ascending: false })); },
+    async offerUrl(offer) {
+      const { data, error } = await (await db()).storage.from(OFFER_BUCKET).createSignedUrl(offer.storage_path, OFFER_URL_SECONDS);
+      if (error) throw error;
+      return data.signedUrl;
+    },
+    async reviewOffer(offer, { decision, note = "", author = null }) {
+      const text = String(note || "").trim();
+      const row = must(await (await db()).from("cn_offers").update({ status: decision, review_note: text || null }).eq("id", offer.id).select().single());
+      await this.addCaseComment(offer.case_id, { kind: "uputa", body: offerReviewComment(offer, decision, text), author });
+      return row;
     },
     async listItems(caseId) { return must(await (await db()).from("cn_case_items").select("*").eq("case_id", caseId).order("sort").order("created_at")); },
     async addItem(row) { return must(await (await db()).from("cn_case_items").insert(row).select().single()); },
@@ -236,6 +255,26 @@ function demo() {
     valid_until: null, fapiao: false, source: "email", note: "POTVRĐENO mailom tvornice", chosen: false, product_url: null, image_url: null, created_at: iso(10) });
   state.log.push({ id: 901, at: iso(30), actor_email: "agent-ponude", entity: "cn_cases", entity_id: m1.id, case_id: m1.id, action: "insert", detail: { kind: "rucni", client_label: m1.client_label } });
   state.caseComments = [];
+  // PDF offers (invented, PRO-TEST numbers): one waits for Tadija on the manual case, one already went to the WhatsApp client.
+  state.offers = [
+    { id: uid(), case_id: m1.id, number: "PRO-TEST-0002", amount: 7480, currency: "EUR", valid_until: new Date(now + 14 * 24 * H).toISOString().slice(0, 10), status: "ceka_pregled",
+      storage_path: m1.id + "/PRO-TEST-0002.pdf", file_size: 182000, review_note: null, reviewed_at: null, reviewed_by: null, sent_at: null, created_by: "agent-ponude", created_at: iso(6.5), updated_at: iso(6.5) },
+    { id: uid(), case_id: c2.id, number: "PRO-TEST-0001", amount: 2950, currency: "EUR", valid_until: new Date(now + 7 * 24 * H).toISOString().slice(0, 10), status: "poslano",
+      storage_path: c2.id + "/PRO-TEST-0001.pdf", file_size: 164000, review_note: "Može.", reviewed_at: iso(22), reviewed_by: "admin@example.com", sent_at: iso(21), created_by: "agent-ponude", created_at: iso(23), updated_at: iso(21) },
+  ];
+  state.log.push({ id: 902, at: iso(6.5), actor_email: "agent-ponude", entity: "cn_offers", entity_id: state.offers[0].id, case_id: m1.id, action: "insert", detail: { number: "PRO-TEST-0002", status: "ceka_pregled" } });
+  // A one-page PDF so "Otvori PDF" works in preview without any storage.
+  const demoPdf = number => {
+    const txt = `BT /F1 18 Tf 72 760 Td (TADEX DEMO ${number}) Tj 0 -28 Td /F1 11 Tf (Izmisljena ponuda za pregled u Hubu. Nije stvarni kupac.) Tj ET`;
+    const objs = ["<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+      "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+      `<< /Length ${txt.length} >>\nstream\n${txt}\nendstream`, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"];
+    let out = "%PDF-1.4\n"; const offs = [];
+    objs.forEach((o, i) => { offs.push(out.length); out += `${i + 1} 0 obj\n${o}\nendobj\n`; });
+    const x = out.length;
+    out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n` + offs.map(n => String(n).padStart(10, "0") + " 00000 n \n").join("") + `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${x}\n%%EOF`;
+    return URL.createObjectURL(new Blob([out], { type: "application/pdf" }));
+  };
   const flagOf = id => { const l = leads.find(x => x.conversation_id === id); if (!l.flag) l.flag = { on: false, reason: null, since: null, source: null, resolved_at: null }; return l.flag; };
   return {
     demo: true,
@@ -302,6 +341,21 @@ function demo() {
       state.caseComments.push(c);
       if (resolve) await this.resolveCaseFlag(caseId);
       return structuredClone(c);
+    },
+    async listPendingOffers() { return structuredClone(state.offers.filter(o => o.status === "ceka_pregled")); },
+    async listOffers(caseId) { return structuredClone(state.offers.filter(o => o.case_id === caseId)).sort((a, b) => b.created_at.localeCompare(a.created_at)); },
+    async offerUrl(offer) { return demoPdf(offer.number); },
+    async reviewOffer(offer, { decision, note = "", author = "admin@example.com" }) {
+      const o = state.offers.find(x => x.id === offer.id);
+      const ok = { ceka_pregled: ["odobreno", "vraceno"], odobreno: ["vraceno", "poslano"], vraceno: ["ceka_pregled"] }[o.status] || [];
+      if (!ok.includes(decision)) throw new Error(`Nedozvoljen prelaz statusa ponude: ${o.status} -> ${decision}`);
+      const text = String(note || "").trim();
+      const detail = { status: { prije: o.status, poslije: decision } };
+      if ((o.review_note || null) !== (text || null)) detail.review_note = { prije: o.review_note, poslije: text || null };
+      Object.assign(o, { status: decision, review_note: text || null, reviewed_at: new Date().toISOString(), reviewed_by: author, updated_at: new Date().toISOString() });
+      state.log.push({ id: state.log.length + 1000, at: new Date().toISOString(), actor_email: author, entity: "cn_offers", entity_id: o.id, case_id: o.case_id, action: "update", detail });
+      await this.addCaseComment(o.case_id, { kind: "uputa", body: offerReviewComment(o, decision, text), author });
+      return structuredClone(o);
     },
     async listItems(caseId) { return structuredClone(state.items.filter(i => i.case_id === caseId)); },
     async addItem(row) { const it = { id: uid(), unit: "kom", note: "", sort: 0, ...row, created_at: new Date().toISOString() }; state.items.push(it); log("cn_case_items", "insert", it, { product: it.product, quantity: it.quantity, unit: it.unit }); return structuredClone(it); },

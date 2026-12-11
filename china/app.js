@@ -22,6 +22,7 @@ const ICON = {
   out: '<path d="M12 16V5M7 10l5-5 5 5"/><path d="M5 20h14"/>',
   ext: '<path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v5H5V6h5"/>',
   flag: '<path d="M5 21V4"/><path d="M5 4h11l-2 4 2 4H5"/>',
+  pdf: '<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 17h4"/>',
   note: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13 7l4 4"/>',
   hand: '<path d="M6 4h9l3 3v13H6z"/><path d="M14 4v4h4M9 12h6M9 16h4"/>',
 };
@@ -56,11 +57,13 @@ function dbMessage(error) {
 }
 async function load(force = false) {
   if (cache && !force) return cache;
-  const [{ leads, mail }, cases, qn] = await Promise.all([store.listInbox(), store.listCases(), store.listQuoteNotes().catch(() => null)]);
+  const [{ leads, mail }, cases, qn, po] = await Promise.all([store.listInbox(), store.listCases(), store.listQuoteNotes().catch(() => null),
+    // Before the cn_offers migration the table does not exist: no offer flags, nothing else breaks.
+    store.listPendingOffers().catch(() => [])]);
   // Red flag "Treba tvoju reakciju": explicit (router / agent-ponude) + rules the Hub sees in the data.
   // Ručni upiti (no WhatsApp conversation) join the same list with their own flag.
   const rows = model.withNeeds([...model.mergeMail(model.joinRows(leads, cases), mail), ...model.manualRows(cases)],
-    { confirmedCases: qn ? model.confirmedCaseIds(qn) : null });
+    { confirmedCases: qn ? model.confirmedCaseIds(qn) : null, pendingOffers: model.pendingOfferMap(po) });
   cache = { leads, mail, cases, rows };
   return cache;
 }
@@ -145,9 +148,39 @@ function flagBanner(needs) {
   const src = { router: "WhatsApp AI", "agent-ponude": "Agent za ponude", hub: "Hub", tadija: "Tadija" };
   return `<div class="need-box" role="status">
     <p class="nb-k">${icon("flag")} Treba tvoju reakciju</p>
-    <ul>${needs.reasons.map(x => `<li><p>${esc(x.reason)}</p><span>${esc(src[x.source] || "Sistem")} · ${when(x.since)}</span></li>`).join("")}</ul>
-    <button type="button" class="btn" id="resolve">${icon("ok")} Riješeno</button>
+    <ul>${needs.reasons.map(x => `<li><p>${esc(x.reason)}</p><span>${esc(src[x.source] || "Sistem")} · ${when(x.since)}</span>${x.offer ? ` <a class="nb-go" href="#s-pdf">Pregledaj ponudu</a>` : ""}</li>`).join("")}</ul>
+    ${model.resolvableReasons(needs).length ? `<button type="button" class="btn" id="resolve">${icon("ok")} Riješeno</button>` : ""}
   </div>`;
+}
+/** PDF offers to the client: open the PDF, approve sending or send back with an instruction to agent-ponude. */
+function offersBox(offers, urls) {
+  if (!offers.length) return "";
+  return `<section class="d-sec offers-sec" id="s-pdf" aria-labelledby="sp"><h3 id="sp"><span>${icon("pdf")}</span>Ponude kupcu (PDF)</h3>
+    <ol class="offers">${offers.map((o, i) => {
+      const acts = model.offerActions(o);
+      return `<li class="offer of-${esc(o.status)}" data-offer="${esc(o.id)}">
+        <div class="of-top"><b class="mono">${esc(o.number)}</b><span class="of-st">${esc(model.offerStatusLabel(o.status))}</span></div>
+        <dl class="of-kv">
+          <dt>Iznos</dt><dd class="mono">${esc(model.fmtAmount(o.amount, o.currency))}</dd>
+          <dt>Vrijedi do</dt><dd>${o.valid_until ? esc(o.valid_until.split("-").reverse().join(". ") + ".") : "—"}</dd>
+          <dt>Učitana</dt><dd>${when(o.created_at)}</dd>
+          ${o.reviewed_at ? `<dt>${o.status === "vraceno" ? "Vraćena" : "Odobrena"}</dt><dd>${when(o.reviewed_at)}</dd>` : ""}
+          ${o.sent_at ? `<dt>Poslana kupcu</dt><dd>${when(o.sent_at)}</dd>` : ""}
+        </dl>
+        ${urls[i] ? `<a class="btn ghost of-open" href="${esc(urls[i])}" target="_blank" rel="noopener">${icon("pdf")} Otvori PDF</a>` : '<p class="hint">PDF trenutno nije dostupan. Osvježi stranicu.</p>'}
+        ${o.review_note ? `<p class="of-note">${esc(o.review_note)}</p>` : ""}
+        ${acts.length ? `<form class="of-form" data-offer="${esc(o.id)}" autocomplete="off">
+          <label for="of-note-${i}">Komentar ili uputa agentu <small>obavezno kad vraćaš na doradu</small></label>
+          <textarea id="of-note-${i}" name="note" rows="2" maxlength="2000" placeholder="Npr. Dodaj CE certifikat i rok isporuke 25 dana."></textarea>
+          <div class="of-btns">
+            ${acts.includes("odobreno") ? `<button class="btn" type="submit" name="decision" value="odobreno">${icon("ok")} Odobri slanje</button>` : ""}
+            <button class="btn ghost of-back" type="submit" name="decision" value="vraceno">Vrati na doradu</button>
+          </div>
+        </form>` : ""}
+      </li>`;
+    }).join("")}</ol>
+    <p class="hint">Agent šalje kupcu samo odobrenu ponudu, u sljedećem krugu (svaki sat). Komentar ide agentu kao uputa. Kupac ga ne vidi.</p>
+  </section>`;
 }
 /** Tadija's comment on the whole case or instruction to the AI, with history. The client never sees it. */
 function commentBox(comments, needs, manual = false) {
@@ -247,8 +280,10 @@ async function renderDossier(id, status) {
       caseRow = cache.cases.find(x => x.conversation_id === id) || null;
     }
   } catch (error) { box.innerHTML = `<p class="msg bad">${esc(dbMessage(error))}</p>`; return; }
-  const [items, log, quotes, sups] = await Promise.all([
-    caseRow ? store.listItems(caseRow.id) : [], caseRow ? store.listLog(caseRow.id) : [], caseRow ? store.listQuotes(caseRow.id) : [], suppliers()]);
+  const [items, log, quotes, sups, offers] = await Promise.all([
+    caseRow ? store.listItems(caseRow.id) : [], caseRow ? store.listLog(caseRow.id) : [], caseRow ? store.listQuotes(caseRow.id) : [], suppliers(),
+    caseRow ? store.listOffers(caseRow.id).catch(() => []) : []]);
+  const offerUrls = await Promise.all(offers.map(o => store.offerUrl(o).catch(() => null)));
   const fx = caseRow && caseRow.fx_usd_cny ? Number(caseRow.fx_usd_cny) : null;
   const k5 = model.calc({ items, quotes, suppliers: sups, fx });
   const supById = new Map(sups.map(x => [x.id, x]));
@@ -279,6 +314,7 @@ async function renderDossier(id, status) {
       </div>
     </header>
     ${flagBanner(needs)}
+    ${offersBox(offers, offerUrls)}
     ${commentBox(c.comments || [], needs, manual)}
 ${manual ? `
     <section class="d-sec" aria-labelledby="s1"><h3 id="s1"><span>01</span>Upit</h3>
@@ -435,6 +471,19 @@ ${manual ? `
     try { await (manual ? store.resolveCaseFlag(caseRow.id) : store.resolveFlag(id)); toast("Označeno riješeno"); await refresh(); }
     catch (error) { toast(dbMessage(error), true); b.disabled = false; }
   });
+  $$(".of-form", box).forEach(f => f.addEventListener("submit", async e => {
+    e.preventDefault();
+    const decision = e.submitter && e.submitter.value, note = f.elements.note.value.trim();
+    const offer = offers.find(o => o.id === f.dataset.offer);
+    if (!offer || !decision) return;
+    if (decision === "vraceno" && !note) { toast("Napiši agentu šta da popravi.", true); f.elements.note.focus(); return; }
+    $$("button", f).forEach(b => { b.disabled = true; });
+    try {
+      await store.reviewOffer(offer, { decision, note, author: me && me.email || null });
+      toast(decision === "odobreno" ? `${offer.number} odobrena, agent je šalje kupcu` : `${offer.number} vraćena agentu na doradu`);
+      await refresh();
+    } catch (error) { toast(dbMessage(error), true); $$("button", f).forEach(b => { b.disabled = false; }); }
+  }));
   $("#cm-form").addEventListener("submit", async e => {
     e.preventDefault();
     const f = e.target, text = $("#cm-body").value.trim();

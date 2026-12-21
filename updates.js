@@ -5,6 +5,15 @@
 
 export const HUB_UPDATES = [
   {
+    id: "2026-12-21a", date: "21. 12. 2026.", companies: ["tadex"],
+    title: "Kalkulator: posebne postavke za uvoz u Hrvatsku",
+    items: [
+      "Iznad postavki klikni „Hrvatska · EUR”. Prijevoz, carina, marža, špedicija, ostali troškovi i CBM naknada za Hrvatsku su sada odvojeni od BiH i u eurima. Što promijeniš za Hrvatsku, ne mijenja BiH.",
+      "Kad prebaciš državu, kurs USD se sam preračuna (npr. 1,7 KM za 1 USD postaje 1,150488 USD za 1 EUR). Provjeri ga prije ponude.",
+      "Carina za Hrvatsku ide po tarifi EU. Stope u dugmetu „Carinska tarifa” su za BiH, a u istom prozoru je link na TARIC. Pogledaj i antidampinšku pristojbu.",
+    ],
+  },
+  {
     id: "2026-12-04b", date: "4. 12. 2026.", companies: ["strong"],
     title: "STRONG: prodajna skripta i urednija početna",
     items: [

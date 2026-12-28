@@ -167,10 +167,16 @@ export function withNeeds(rows, opts = {}) {
 export const VISIT = "dolazak";
 /** "unknown (nakon ponude)" -> "nakon ponude"; "unknown" -> "". */
 const known = v => { const s = String(v || "").trim(); const m = /^(?:unknown|nepoznato)\b[\s:,-]*(.*)$/i.exec(s); return (m ? m[1].replace(/^\((.*)\)$/, "$1") : s).trim(); };
+/** Markets we do not take clients from (Tadija, 10.12. sanctions; 28.12. India and Iraq paused). Same list as whatsapp-ai/lib/markets.ts. */
+const CLOSED = /\b(india|indija|indiji|indien|iraq|irak|iraku|russia|russian federation|rusija|rusiji|russland|belarus|bjelorusija|belorusija|iran|iranu|afghanistan|afganistan|afganistanu|syria|sirija|siriji|cuba|kuba|north korea|sjeverna koreja|severna koreja|myanmar|mjanmar|sudan|crimea|krim|donetsk|donjeck|luhansk|lugansk)\b/;
+export function closedMarket(country) {
+  const parts = String(country || "").toLowerCase().replace(/south(ern)? sudan|južni sudan/g, "ssd").split(/,|;|\/|\band\b|\bi\b|\+/).map(s => s.trim()).filter(s => s && s !== "unknown");
+  return parts.length > 0 && parts.every(p => CLOSED.test(p));
+}
 /** Wants to come to China: { level: "yes" | "maybe", when, people }, or null (also for lost clients, suppliers and spam). */
 export function visitOf(row) {
   const l = row && row.lead;
-  if (!l || !["yes", "maybe"].includes(l.visit_china) || row.status === "izgubljen" || ["supplier_or_job", "spam"].includes(l.segment)) return null;
+  if (!l || !["yes", "maybe"].includes(l.visit_china) || row.status === "izgubljen" || ["supplier_or_job", "spam"].includes(l.segment) || closedMarket(row.country || l.country)) return null;
   return { level: l.visit_china, when: known(l.visit_when), people: known(l.visit_people) };
 }
 /** "2 (s kolegom)" -> "2 osobe (s kolegom)", "2-3" -> "2-3 osobe", "5" -> "5 osoba". */

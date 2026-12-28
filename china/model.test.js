@@ -379,3 +379,8 @@ test("visit: free-text dates (real patterns) and nearest arrival first", () => {
   const rows = [r("maybe", "maybe", "početak januara 2027"), r("prosao", "yes", "19.-26.12.2026"), r("bez", "yes", "unknown"), r("maj", "yes", "maj 2027"), r("jan", "yes", "08.-14.01.2027"), r("uvjet", "yes", "nakon ponude")];
   assert.deepEqual(m.sortVisits(rows, now).map(x => x.id), ["jan", "maj", "uvjet", "bez", "prosao", "maybe"]);
 });
+test("visit: paused and sanctioned markets are not shown as visitors", () => {
+  const r = country => m.visitOf({ status: "novi", country, lead: { visit_china: "yes" } });
+  for (const c of ["India", "Iraq", "Iran", "Afghanistan"]) assert.equal(r(c), null, c);
+  for (const c of ["Germany, India", "Indonesia", "Brazil", "BiH", "Bosna i Hercegovina", "", "USA"]) assert.ok(r(c), c);
+});

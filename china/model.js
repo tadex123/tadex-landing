@@ -163,9 +163,59 @@ export function confirmedCaseIds(quotes = []) {
 export function withNeeds(rows, opts = {}) {
   return rows.map(r => ({ ...r, needs: needsReaction(r, opts) }));
 }
-/** Flagged first (oldest wait first, it waited longest), then the usual newest-contact order. */
+// ---------- "Žele doći u Kinu" (Tadija, 28.12.): visitors matter most, small inquiries go to the websites ----------
+export const VISIT = "dolazak";
+/** "unknown (nakon ponude)" -> "nakon ponude"; "unknown" -> "". */
+const known = v => { const s = String(v || "").trim(); const m = /^(?:unknown|nepoznato)\b[\s:,-]*(.*)$/i.exec(s); return (m ? m[1].replace(/^\((.*)\)$/, "$1") : s).trim(); };
+/** Wants to come to China: { level: "yes" | "maybe", when, people }, or null (also for lost clients, suppliers and spam). */
+export function visitOf(row) {
+  const l = row && row.lead;
+  if (!l || !["yes", "maybe"].includes(l.visit_china) || row.status === "izgubljen" || ["supplier_or_job", "spam"].includes(l.segment)) return null;
+  return { level: l.visit_china, when: known(l.visit_when), people: known(l.visit_people) };
+}
+/** "2 (s kolegom)" -> "2 osobe (s kolegom)", "2-3" -> "2-3 osobe", "5" -> "5 osoba". */
+function peopleLabel(p) {
+  const m = /^(\d+(?:\s*[-–]\s*(\d+))?)(?=$|\s*[(,])(.*)$/.exec(p);
+  if (!m) return p;
+  const n = parseInt(m[2] || m[1], 10);
+  return `${m[1]} ${n > 1 && n < 5 ? "osobe" : "osoba"}${m[3]}`;
+}
+export function visitLabel(v) {
+  if (!v) return "";
+  return [v.level === "yes" ? "Želi doći" : "Razmišlja o dolasku", v.when || "termin nije poznat", peopleLabel(v.people)].filter(Boolean).join(" · ");
+}
+const MONTHS = [/\bjan/, /\bfeb/, /\bmar/, /\bapr/, /\bmaj|\bmay|\bsvib/, /\bjun|\blip/, /\bjul|\bsrp/, /\bau?g|\bkolov/, /\bsep|\bruj/, /\bok?t|\boct|\blistop/, /\bnov(?!e\b|a\b|ogod)|\bstud/, /\bdec|\bpros/];
+/** Free text ("19.-27.12.2026", "početak marta 2027", "proljeće 2027") -> { from, to } in ms, or null. */
+export function visitDates(when, now = Date.now()) {
+  const t = String(when || "").toLowerCase();
+  if (/trenutno|već u kini|currently|now in china/.test(t)) return { from: now, to: now };
+  const days = [...t.matchAll(/(\d{1,2})\.\s*(\d{1,2})\.\s*(20\d\d)/g)].map(m => Date.UTC(+m[3], +m[2] - 1, +m[1])).filter(Number.isFinite);
+  if (days.length) {
+    const range = /(\d{1,2})\.?\s*[-–]\s*\d{1,2}\.\s*(\d{1,2})\.\s*(20\d\d)/.exec(t);
+    return { from: Math.min(...days, range ? Date.UTC(+range[3], +range[2] - 1, +range[1]) : Infinity), to: Math.max(...days) };
+  }
+  const y = /\b(20\d\d)\b/.exec(t);
+  if (!y) return null;
+  let mo = MONTHS.map((re, i) => ({ i, at: t.search(re) })).filter(x => x.at >= 0).sort((a, b) => a.at - b.at).map(x => x.i)[0];
+  if (mo == null) mo = /prolje|spring/.test(t) ? 3 : /ljet|summer/.test(t) ? 6 : /jesen|autumn|fall/.test(t) ? 8 : 11;
+  const day = /sredin|\bmid/.test(t) ? 15 : /\bkraj|\bend\b|\bend of/.test(t) ? 25 : 1;
+  return { from: Date.UTC(+y[1], mo, day), to: Date.UTC(+y[1], mo + 1, 0) };
+}
+/** Surely coming first and the nearest date on top; then no date, dates that already passed, then "maybe". */
+export function sortVisits(rows, now = Date.now()) {
+  const key = r => {
+    const v = visitOf(r); if (!v) return [9, 0];
+    const d = visitDates(v.when, now), base = v.level === "yes" ? 0 : 4;
+    return d && d.to + 86400000 >= now ? [base, d.from] : [base + (d ? 3 : v.when ? 1 : 2), 0];
+  };
+  return rows.map(r => [key(r), r]).sort(([a, x], [b, y]) => a[0] - b[0] || a[1] - b[1] || String(y.last_at || "").localeCompare(String(x.last_at || ""))).map(x => x[1]);
+}
+const coming = r => (visitOf(r) || {}).level === "yes" ? 1 : 0;
+
+/** Flagged first (clients who want to come to China on top, then the oldest wait), then the usual newest-contact order. */
 export function sortNeedsFirst(rows) {
   return [...rows].sort((a, b) => (b.needs ? 1 : 0) - (a.needs ? 1 : 0)
+    || (a.needs && b.needs ? coming(b) - coming(a) : 0)
     || (a.needs && b.needs ? String(a.needs.since || "").localeCompare(String(b.needs.since || "")) : 0)
     || String(b.last_at || "").localeCompare(String(a.last_at || "")));
 }
@@ -211,7 +261,7 @@ export function statusCounts(rows) {
 export function filterRows(rows, { status = "", q = "" } = {}) {
   const needle = q.trim().toLowerCase();
   // Clients that wait for Tadija always come first (red flag), see sortNeedsFirst.
-  return sortNeedsFirst(rows.filter(r => (!status || (status === REACT ? !!r.needs : status === MANUAL ? r.kind === MANUAL : r.status === status)) &&
+  return (status === VISIT ? sortVisits : sortNeedsFirst)(rows.filter(r => (!status || (status === VISIT ? !!visitOf(r) : status === REACT ? !!r.needs : status === MANUAL ? r.kind === MANUAL : r.status === status)) &&
     (!needle || [r.name, r.phone, r.country, r.product, r.contact && r.contact.email, r.mail && r.mail.last_subject].some(v => String(v || "").toLowerCase().includes(needle)))));
 }
 
@@ -279,7 +329,7 @@ export function parseRoute(search) {
   const view = VIEWS.includes(v) ? v : "case";
   const box = MAILBOX_IDS.includes(p.get("m")) ? p.get("m") : "";
   const s = p.get("s");
-  return { view, id: UUID.test(id) || /^demo-/.test(id) || isMailId(id) || isManualId(id) ? id : "", status: STATUS_IDS.includes(s) || s === REACT || s === MANUAL ? s : "", box };
+  return { view, id: UUID.test(id) || /^demo-/.test(id) || isMailId(id) || isManualId(id) ? id : "", status: STATUS_IDS.includes(s) || s === REACT || s === VISIT || s === MANUAL ? s : "", box };
 }
 export function hrefFor({ view = "case", id = "", status = "", box = "" } = {}) {
   const p = new URLSearchParams();

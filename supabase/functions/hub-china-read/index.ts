@@ -45,7 +45,7 @@ async function hubAdmin(req: Request): Promise<{ id: string; email: string } | n
 
 const FLAG = "needs_tadija,needs_reason,needs_since,needs_source,needs_resolved_at";
 const CONTACT = "id,wa_id,profile_name,full_name,email,country,city,source,newsletter_consent,created_at";
-const LEAD = "segment,budget_range,urgency,shipping,country,product,quantity,language,score,route,summary,handover,handover_reason,offer_status,offer_queued_at,offer_sent_at,offer_note,agreed_price,payment_ready_at,lost_reason,lost_at,updated_at";
+const LEAD = "segment,budget_range,urgency,shipping,country,product,quantity,language,score,route,summary,handover,handover_reason,offer_status,offer_queued_at,offer_sent_at,offer_note,agreed_price,payment_ready_at,lost_reason,lost_at,visit_china,visit_when,visit_people,small_order,updated_at";
 
 // Strict on purpose: the address goes into a PostgREST or() filter, so no commas, parentheses or spaces.
 const EMAIL = /^[a-z0-9._%+'-]+@[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/;

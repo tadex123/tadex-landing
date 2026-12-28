@@ -334,3 +334,48 @@ test("manual: dnevnik texts (opened, flag raised / solved), no WhatsApp first co
   const ev = m.timeline({ manual: true, created_at: "2026-12-10T10:00:00Z", lead: {} }, []);
   assert.equal(ev.length, 0);
 });
+test("visit: yes/maybe only, no lost, suppliers or spam; label with date and people", () => {
+  const r = (lead, status = "novi") => ({ id: "x", kind: "wa", status, lead });
+  assert.deepEqual(m.visitOf(r({ visit_china: "yes", visit_when: "unknown (nakon ponude)", visit_people: "2" })), { level: "yes", when: "nakon ponude", people: "2" });
+  assert.equal(m.visitOf(r({ visit_china: "unknown" })), null);
+  assert.equal(m.visitOf(r({ visit_china: "no" })), null);
+  assert.equal(m.visitOf(r({ visit_china: "yes" }, "izgubljen")), null);
+  assert.equal(m.visitOf(r({ visit_china: "yes", segment: "supplier_or_job" })), null);
+  assert.equal(m.visitOf({ lead: null }), null);
+  assert.equal(m.visitLabel(m.visitOf(r({ visit_china: "yes", visit_when: "januar 2027", visit_people: "2" }))), "Želi doći · januar 2027 · 2 osobe");
+  assert.equal(m.visitLabel(m.visitOf(r({ visit_china: "maybe", visit_when: "unknown", visit_people: null }))), "Razmišlja o dolasku · termin nije poznat");
+  assert.match(m.visitLabel({ level: "yes", when: "maj", people: "1" }), /1 osoba$/);
+  assert.match(m.visitLabel({ level: "yes", when: "maj", people: "5" }), /5 osoba$/);
+  assert.match(m.visitLabel({ level: "yes", when: "maj", people: "2 (s kolegom)" }), /2 osobe \(s kolegom\)$/);
+});
+test("visit: filter, order (sure + date first), route, visitors on top of Treba moju reakciju", () => {
+  const rows = [
+    { id: "a", name: "a", status: "novi", last_at: "2026-12-28", lead: { visit_china: "maybe" }, needs: { since: "2026-12-01" } },
+    { id: "b", name: "b", status: "novi", last_at: "2026-12-20", lead: { visit_china: "yes", visit_when: "maj 2027" }, needs: { since: "2026-12-20" } },
+    { id: "c", name: "c", status: "novi", last_at: "2026-12-27", lead: { visit_china: "yes" }, needs: null },
+    { id: "d", name: "d", status: "novi", last_at: "2026-12-28", lead: {}, needs: null },
+  ];
+  assert.deepEqual(m.filterRows(rows, { status: m.VISIT }).map(r => r.id), ["b", "c", "a"]);
+  assert.deepEqual(m.filterRows(rows, { status: m.REACT }).map(r => r.id), ["b", "a"]);
+  assert.equal(m.parseRoute("?s=dolazak").status, m.VISIT);
+});
+test("visit: free-text dates (real patterns) and nearest arrival first", () => {
+  const now = Date.UTC(2026, 11, 28), d = (y, mo, day) => Date.UTC(y, mo - 1, day);
+  const from = w => (m.visitDates(w, now) || {}).from;
+  assert.equal(from("08.-14.01.2027 (6 days)"), d(2027, 1, 8));
+  assert.equal(from("17. ili 18.12.2026 do 15.01.2027 (prva posjeta)"), d(2026, 12, 18));
+  assert.equal(from("around 15.01.2027 (Yiwu)"), d(2027, 1, 15));
+  assert.equal(from("april/maj 2027"), d(2027, 4, 1));
+  assert.equal(from("kraj januara ili februar 2027"), d(2027, 1, 25));
+  assert.equal(from("nakon kineske Nove godine (februar/mart 2027), 7 dana"), d(2027, 2, 1));
+  assert.equal(from("in about 2 weeks (end of December 2026)"), d(2026, 12, 25));
+  assert.equal(from("sredina januara 2027"), d(2027, 1, 15));
+  assert.equal(from("septembar 2027"), d(2027, 9, 1));
+  assert.equal(from("proljeće 2027 (možda)"), d(2027, 4, 1));
+  assert.equal(from("krajem 2027"), d(2027, 12, 25));
+  assert.equal(from("trenutno u Kini (decembar 2026)"), now);
+  assert.equal(m.visitDates("nakon ponude", now), null);
+  const r = (id, visit_china, visit_when) => ({ id, name: id, status: "novi", last_at: "2026-12-20", lead: { visit_china, visit_when } });
+  const rows = [r("maybe", "maybe", "početak januara 2027"), r("prosao", "yes", "19.-26.12.2026"), r("bez", "yes", "unknown"), r("maj", "yes", "maj 2027"), r("jan", "yes", "08.-14.01.2027"), r("uvjet", "yes", "nakon ponude")];
+  assert.deepEqual(m.sortVisits(rows, now).map(x => x.id), ["jan", "maj", "uvjet", "bez", "prosao", "maybe"]);
+});

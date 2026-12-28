@@ -590,3 +590,12 @@ textarea{resize:vertical;min-height:84px;line-height:1.5}
   .of-btns .btn,.of-open{width:100%}
 }
 .offers-sec > .hint{margin-top:12px}
+/* Žele doći u Kinu */
+.seg-4 a.t-visit{grid-column:1 / -1;color:#0f5f6b}
+.seg a.t-visit b{background:#d5eaee;color:#0f5f6b}
+.seg a.t-visit[aria-selected="true"] b{background:#0f5f6b;color:#fff}
+.q-visit{display:flex;gap:6px;align-items:flex-start;font-size:.84rem;line-height:1.35;font-weight:650;color:#0f5f6b}
+.q-visit.v-maybe{font-weight:500;color:var(--ink-2)}
+.q-visit svg,.visit-chip svg{width:14px;height:14px;flex:none;margin-top:2px;fill:none;stroke:currentColor;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+.d-head .q-visit{margin-top:6px}
+.react-chip.visit-chip[aria-current="true"]{background:#e6f2f4;border-color:#0f5f6b;color:#0f5f6b}

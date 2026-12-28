@@ -24,6 +24,7 @@ const ICON = {
   flag: '<path d="M5 21V4"/><path d="M5 4h11l-2 4 2 4H5"/>',
   pdf: '<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 17h4"/>',
   note: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13 7l4 4"/>',
+  plane: '<path d="M10.5 13.5 3 11l1.5-1.5 7 .5L16 5.5a1.8 1.8 0 0 1 2.5 2.5L14 12.5l.5 7L13 21z"/><path d="M8 16l-3 3"/>',
   hand: '<path d="M6 4h9l3 3v13H6z"/><path d="M14 4v4h4M9 12h6M9 16h4"/>',
 };
 const icon = k => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg>`;
@@ -89,17 +90,17 @@ const linkAttrs = (view, id = "", status = "") => `href="${esc(withPreview(model
 const when = iso => `<time datetime="${esc(iso || "")}">${esc(model.fmtBoth(iso))}</time>`;
 
 // ---------- Case file ----------
-const CASE_FILTERS = [[model.REACT, "Treba moju reakciju"], ["spreman", "Spremni"], ["placeno", "Plaćeno"], ["isporuceno", "Isporučeno"], [model.MANUAL, "Ručni upiti"]];
+const CASE_FILTERS = [[model.REACT, "Treba moju reakciju"], [model.VISIT, "Žele doći u Kinu"], ["spreman", "Spremni"], ["placeno", "Plaćeno"], ["isporuceno", "Isporučeno"], [model.MANUAL, "Ručni upiti"]];
 /** Default tab: whatever waits for Tadija; otherwise clients ready to pay. Links always carry their tab. */
-const caseTab = (route, nReact) => [model.REACT, model.MANUAL, ...model.CASE_STATUSES].includes(route.status) ? route.status : nReact ? model.REACT : "spreman";
+const caseTab = (route, nReact) => [model.REACT, model.VISIT, model.MANUAL, ...model.CASE_STATUSES].includes(route.status) ? route.status : nReact ? model.REACT : "spreman";
 async function renderCaseFile(route) {
   const { rows } = await load();
   const flagged = rows.filter(r => r.needs);
   // The case file holds clients ready to pay and later, every manual inquiry, plus anyone the flag puts in front of Tadija.
-  const all = rows.filter(r => model.CASE_STATUSES.includes(r.status) || r.needs || r.kind === model.MANUAL);
+  const all = rows.filter(r => model.CASE_STATUSES.includes(r.status) || r.needs || model.visitOf(r) || r.kind === model.MANUAL);
   const status = caseTab(route, flagged.length);
   const list = model.filterRows(all, { status });
-  const counts = { ...model.statusCounts(rows.filter(r => model.CASE_STATUSES.includes(r.status))), [model.REACT]: flagged.length,
+  const counts = { ...model.statusCounts(rows.filter(r => model.CASE_STATUSES.includes(r.status))), [model.REACT]: flagged.length, [model.VISIT]: rows.filter(model.visitOf).length,
     [model.MANUAL]: rows.filter(r => r.kind === model.MANUAL).length };
   const id = route.id || (matchMedia("(min-width: 980px)").matches && list[0] ? list[0].id : "");
   app.innerHTML = `
@@ -107,10 +108,10 @@ async function renderCaseFile(route) {
       <aside class="queue" aria-label="Klijenti">
         <div class="q-head">
           <h1>Case file</h1>
-          <p class="sub">Klijenti koji su na WhatsAppu rekli da žele platiti, ručni upiti mimo WhatsAppa i svi kod kojih AI ili agent čeka tvoju odluku. Sve o klijentu na jednom mjestu.</p>
+          <p class="sub">Klijenti koji su na WhatsAppu rekli da žele platiti ili doći u Kinu, ručni upiti mimo WhatsAppa i svi kod kojih AI ili agent čeka tvoju odluku. Sve o klijentu na jednom mjestu.</p>
         </div>
         <div class="seg seg-4" role="tablist">${CASE_FILTERS.map(([s, l]) =>
-          `<a role="tab" class="${s === model.REACT ? "t-react" + (counts[s] ? " hot" : "") : s === model.MANUAL ? "t-manual" : ""}" aria-selected="${s === status}" ${linkAttrs("case", "", s)}>${s === model.REACT ? icon("flag") : s === model.MANUAL ? icon("hand") : ""}${l}<b>${counts[s]}</b></a>`).join("")}</div>
+          `<a role="tab" class="${s === model.REACT ? "t-react" + (counts[s] ? " hot" : "") : s === model.VISIT ? "t-visit" : s === model.MANUAL ? "t-manual" : ""}" aria-selected="${s === status}" ${linkAttrs("case", "", s)}>${s === model.REACT ? icon("flag") : s === model.VISIT ? icon("plane") : s === model.MANUAL ? icon("hand") : ""}${l}<b>${counts[s]}</b></a>`).join("")}</div>
         ${status === model.MANUAL ? `<details class="new-manual"${counts[model.MANUAL] ? "" : " open"}><summary>${icon("plus")} Novi ručni upit</summary>
           <form id="manual-form" autocomplete="off">
             <label>Naziv upita <small>firma ili projekt, bez ličnih podataka</small><input name="label" required minlength="2" maxlength="120" placeholder="Npr. Panorama Hills (projekt)"></label>
@@ -121,9 +122,10 @@ async function renderCaseFile(route) {
           <li><a class="q-item${r.id === id ? " on" : ""}${r.needs ? " flagged" : ""}" ${linkAttrs("case", r.id, status)}>
             <span class="q-top"><strong>${esc(r.name)}</strong><span class="q-ago">${esc(model.ago(r.last_at))}</span></span>
             ${r.needs ? `<span class="q-need">${icon("flag")}<span>${esc(r.needs.reason)}</span></span>` : ""}
+            ${visitTag(r)}
             <span class="q-prod">${esc(r.product || "Proizvod još nije poznat")}${r.quantity ? ` · ${esc(r.quantity)}` : ""}</span>
             <span class="q-meta">${r.kind === model.MANUAL ? `<span class="q-manual">${icon("hand")}Ručni upit · ${esc(model.statusLabel(r.status))}</span>` : esc(r.country || "—")}${r.lead && r.lead.agreed_price ? `<span class="q-price">${esc(r.lead.agreed_price)}</span>` : ""}</span>
-          </a></li>`).join("") || `<li class="q-empty">${status === model.MANUAL ? "Još nema ručnih upita. Otvori ga ovdje ili ga otvara agent za ponude kad Tadija preda projekt mimo WhatsAppa." : status === model.REACT ? "Ništa ne čeka tvoju reakciju. Kad AI ili agent za ponude zapne, klijent se pojavi ovdje s crvenom zastavicom." : status === "spreman" ? "Trenutno nema klijenata spremnih za uplatu. Čim WhatsApp AI javi „SPREMAN ZA UPLATU”, klijent se pojavi ovdje." : "Nema klijenata s ovim statusom."}</li>`}</ol>
+          </a></li>`).join("") || `<li class="q-empty">${status === model.MANUAL ? "Još nema ručnih upita. Otvori ga ovdje ili ga otvara agent za ponude kad Tadija preda projekt mimo WhatsAppa." : status === model.VISIT ? "Trenutno niko nije spomenuo dolazak u Kinu. Čim klijent na WhatsAppu kaže da želi doći, pojavi se ovdje." : status === model.REACT ? "Ništa ne čeka tvoju reakciju. Kad AI ili agent za ponude zapne, klijent se pojavi ovdje s crvenom zastavicom." : status === "spreman" ? "Trenutno nema klijenata spremnih za uplatu. Čim WhatsApp AI javi „SPREMAN ZA UPLATU”, klijent se pojavi ovdje." : "Nema klijenata s ovim statusom."}</li>`}</ol>
         <a class="q-all" ${linkAttrs("upiti")}>Svi upiti (${rows.length}) ${icon("chev")}</a>
       </aside>
       <section class="dossier" id="dossier" aria-live="polite">${id ? '<p class="loading">Učitavam dosje…</p>' : '<div class="d-empty"><p>Izaberi klijenta lijevo.</p></div>'}</section>
@@ -142,6 +144,8 @@ async function renderCaseFile(route) {
   if (id) await renderDossier(id, status);
 }
 
+/** Who wants to come to China: when and how many people. */
+const visitTag = r => { const v = model.visitOf(r); return v ? `<span class="q-visit v-${v.level}">${icon("plane")}<span>${esc(model.visitLabel(v))}</span></span>` : ""; };
 /** Red banner at the top of a dossier: why the client waits, since when, and "Riješeno". */
 function flagBanner(needs) {
   if (!needs) return "";
@@ -304,6 +308,7 @@ async function renderDossier(id, status) {
         <p class="d-k">${manual ? `${icon("hand")} Ručni upit` : "Case"} · ${esc(model.statusLabel(row.status))}</p>
         <h2>${esc(row.name)}</h2>
         <p class="d-sub">${esc([row.product, row.quantity].filter(Boolean).join(" · ") || "Proizvod još nije poznat")}</p>
+        ${visitTag(row)}
       </div>
       <div class="d-status">
         <label for="st">Status</label>
@@ -461,7 +466,7 @@ ${manual ? `
       // Stay on this client: follow it to its new filter (Plaćeno / Isporučeno), or keep it open where it is.
       cache = null; await load();
       const now = cache.rows.find(r => r.id === id);
-      const next = (status === model.REACT && now && now.needs) || status === model.MANUAL ? status : now && model.CASE_STATUSES.includes(now.status) ? now.status : status;
+      const next = (status === model.REACT && now && now.needs) || (status === model.VISIT && now && model.visitOf(now)) || status === model.MANUAL ? status : now && model.CASE_STATUSES.includes(now.status) ? now.status : status;
       go({ view: "case", id, status: next });
     }
     catch (error) { toast(dbMessage(error), true); sel.disabled = false; }
@@ -567,12 +572,13 @@ async function renderUpiti(route) {
   const { rows } = await load();
   const counts = model.statusCounts(rows);
   const nReact = rows.filter(r => r.needs).length;
+  const nVisit = rows.filter(model.visitOf).length;
   const nManual = rows.filter(r => r.kind === model.MANUAL).length;
   const draw = () => {
     const list = model.filterRows(rows, { status: route.status, q: listState.q });
     $("#rows").innerHTML = list.map(r => `
       <tr>
-        <td data-k="Klijent"><a class="row-link" ${linkAttrs("case", r.id, r.needs ? model.REACT : r.kind === model.MANUAL ? model.MANUAL : "")}><strong>${r.needs ? `<span class="flag-dot" title="Treba tvoju reakciju">${icon("flag")}</span>` : ""}${esc(r.name)}</strong><span class="mono">${esc(r.phone || (r.kind === "mail" ? r.email : ""))}</span>${r.needs ? `<span class="t-need">${esc(r.needs.reason)}</span>` : ""}</a></td>
+        <td data-k="Klijent"><a class="row-link" ${linkAttrs("case", r.id, r.needs ? model.REACT : r.kind === model.MANUAL ? model.MANUAL : "")}><strong>${r.needs ? `<span class="flag-dot" title="Treba tvoju reakciju">${icon("flag")}</span>` : ""}${esc(r.name)}</strong><span class="mono">${esc(r.phone || (r.kind === "mail" ? r.email : ""))}</span>${r.needs ? `<span class="t-need">${esc(r.needs.reason)}</span>` : ""}${visitTag(r)}</a></td>
         <td data-k="Kanal" class="t-ch">${chans(r)}</td>
         <td data-k="Država">${esc(r.country || "—")}</td>
         <td data-k="Proizvod"><span>${esc(r.product || "—")}${r.quantity ? `<span class="muted"> · ${esc(r.quantity)}</span>` : ""}</span></td>
@@ -590,8 +596,9 @@ async function renderUpiti(route) {
     <div class="tools">
       <label class="search">${icon("search")}<input id="q" type="search" placeholder="Ime, broj, email, država, proizvod" value="${esc(listState.q)}" aria-label="Pretraga"></label>
       <a class="react-chip${nReact ? " hot" : ""}" ${linkAttrs("upiti", "", route.status === model.REACT ? "" : model.REACT)} aria-current="${route.status === model.REACT}">${icon("flag")} Treba moju reakciju <b>${nReact}</b></a>
+      <a class="react-chip visit-chip" ${linkAttrs("upiti", "", route.status === model.VISIT ? "" : model.VISIT)} aria-current="${route.status === model.VISIT}">${icon("plane")} Žele doći u Kinu <b>${nVisit}</b></a>
       ${nManual ? `<a class="react-chip manual-chip" ${linkAttrs("upiti", "", route.status === model.MANUAL ? "" : model.MANUAL)} aria-current="${route.status === model.MANUAL}">${icon("hand")} Ručni upiti <b>${nManual}</b></a>` : ""}
-      ${route.status ? `<a class="clear" ${linkAttrs("upiti")}>${icon("x")} ${esc(route.status === model.REACT ? "Treba moju reakciju" : route.status === model.MANUAL ? "Ručni upiti" : model.statusLabel(route.status))}</a>` : ""}
+      ${route.status ? `<a class="clear" ${linkAttrs("upiti")}>${icon("x")} ${esc(route.status === model.REACT ? "Treba moju reakciju" : route.status === model.VISIT ? "Žele doći u Kinu" : route.status === model.MANUAL ? "Ručni upiti" : model.statusLabel(route.status))}</a>` : ""}
     </div>
     <table class="leads"><thead><tr><th>Klijent</th><th><span class="sr">Kanal</span></th><th>Država</th><th>Proizvod</th><th>Status</th><th>Zadnji kontakt</th></tr></thead><tbody id="rows"></tbody></table>`;
   draw();
